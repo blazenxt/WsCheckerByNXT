@@ -117,6 +117,7 @@ const config = {
     WEB_SECRET: resolveWebSecret(),
     DASHBOARD_URL: env("DASHBOARD_URL", defaultDashboardUrl),
     OWNER_ID: Number(env("OWNER_ID", "1")),
+    OWNER_PHONE: String(env("OWNER_PHONE", "")).replace(/[^0-9]/g, ""),
     ADMIN_USERNAME: String(env("ADMIN_USERNAME", "admin")).trim(),
     ADMIN_PASSWORD: String(env("ADMIN_PASSWORD", "")),
     PORT,

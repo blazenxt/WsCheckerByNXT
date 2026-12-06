@@ -568,13 +568,70 @@ function findUserByLogin(identifier) {
     if (/^\d+$/.test(raw) && db.users[Number(raw)]) {
         return db.users[Number(raw)];
     }
+    const cleanPhone = raw.replace(/[^0-9]/g, "");
     const lower = raw.toLowerCase();
     for (const u of Object.values(db.users || {})) {
         if (!u) continue;
         if (u.username && String(u.username).toLowerCase() === lower) return u;
         if (u.email && String(u.email).toLowerCase() === lower) return u;
+        if (cleanPhone.length >= 7 && u.phone && String(u.phone) === cleanPhone) return u;
     }
     return null;
+}
+
+function findUserByPhone(phone) {
+    const cleanPhone = String(phone || "").replace(/[^0-9]/g, "");
+    if (!cleanPhone || cleanPhone.length < 7) return null;
+    const db = getDB();
+    for (const u of Object.values(db.users || {})) {
+        if (!u) continue;
+        if (u.phone && String(u.phone) === cleanPhone) return u;
+        if (u.username && String(u.username) === cleanPhone) return u;
+    }
+    return null;
+}
+
+function registerOrLoginPhoneUser({ phone, name = "" }) {
+    const cleanPhone = String(phone || "").replace(/[^0-9]/g, "");
+    if (cleanPhone.length < 7 || cleanPhone.length > 15) {
+        return { ok: false, error: "Invalid phone number. Include country code (7-15 digits)." };
+    }
+    const db = getDB();
+    for (const u of Object.values(db.users || {})) {
+        if (!u) continue;
+        if ((u.phone && String(u.phone) === cleanPhone) || (u.username && String(u.username) === cleanPhone)) {
+            u.phone = cleanPhone;
+            u.lastSeen = new Date().toISOString();
+            if (name && (!u.name || u.name === "+" + cleanPhone || u.name === "User")) {
+                u.name = String(name).trim();
+            }
+            saveDB(db);
+            return { ok: true, user: u, isNew: false };
+        }
+    }
+
+    const uid = nextUserId(db);
+    const cleanName = String(name || "").trim() || ("+" + cleanPhone);
+    db.users[uid] = {
+        id: uid,
+        username: cleanPhone,
+        phone: cleanPhone,
+        email: null,
+        name: cleanName,
+        count: 0,
+        banned: false,
+        web_pass: "",
+        passwordHash: "",
+        apiKey: null,
+        webhookUrl: null,
+        lang: "en",
+        proExpiry: null,
+        vipExpiry: null,
+        joinedAt: new Date().toISOString(),
+        lastSeen: new Date().toISOString(),
+    };
+    saveDB(db);
+    return { ok: true, user: db.users[uid], isNew: true };
 }
 
 function nextUserId(db) {
@@ -644,9 +701,10 @@ function changeUserPassword(uid, newPassword) {
     return true;
 }
 
-function ensureOwnerAccount({ ownerId, username = "admin", password = "", name = "Owner" }) {
+function ensureOwnerAccount({ ownerId, username = "admin", password = "", name = "Owner", phone = "" }) {
     const db = getDB();
     const oid = Number(ownerId) || 1;
+    const cleanPhone = String(phone || "").replace(/[^0-9]/g, "");
     if (!Array.isArray(db.admins)) db.admins = [];
     if (!db.admins.includes(oid)) db.admins.unshift(oid);
 
@@ -658,6 +716,7 @@ function ensureOwnerAccount({ ownerId, username = "admin", password = "", name =
         db.users[oid] = {
             id: oid,
             username: username || "admin",
+            phone: cleanPhone || null,
             email: null,
             name: name || "Owner",
             count: 0,
@@ -675,6 +734,7 @@ function ensureOwnerAccount({ ownerId, username = "admin", password = "", name =
         saveDB(db);
     } else if (password && String(password).length >= 4) {
         db.users[oid].username = username || db.users[oid].username || "admin";
+        if (cleanPhone) db.users[oid].phone = cleanPhone;
         db.users[oid].passwordHash = hashUserPassword(String(password));
         saveDB(db);
     } else if (!db.users[oid].passwordHash && !db.users[oid].web_pass) {
@@ -731,6 +791,6 @@ module.exports = {
     generateApiKey, getUidByApiKey, setWebhook, setUserLang, getUserLang,
     setMaintenance, saveSessionMeta, deleteSessionMeta, generateWebPass, verifyWebPass, getStats,
     ensureUserRow, extendPlanStack, revokePlanDays, openSupport, isSupportOpen, closeSupport,
-    hashUserPassword, verifyUserPassword, findUserByLogin, registerWebUser, changeUserPassword, ensureOwnerAccount,
+    hashUserPassword, verifyUserPassword, findUserByLogin, findUserByPhone, registerOrLoginPhoneUser, registerWebUser, changeUserPassword, ensureOwnerAccount,
     initDB, syncDB, dbBackend, storageInfo, warnStorageIfEphemeral, restoreDatabase
 };

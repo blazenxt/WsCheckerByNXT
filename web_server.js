@@ -19,10 +19,10 @@ const {
     banUser, unbanUser, addAdmin, removeAdmin, 
     getStats, generateApiKey, getUidByApiKey, 
     setMaintenance, createVoucher, redeemVoucher, storageInfo, restoreDatabase,
-    findUserByLogin, verifyUserPassword, registerWebUser, changeUserPassword
+    findUserByLogin, findUserByPhone, registerOrLoginPhoneUser, verifyUserPassword, registerWebUser, changeUserPassword
 } = require("./database");
 
-const { warmupNodes, deleteSession, startSession, requestPairingCode, listUserSessions, listAllSessions } = require("./whatsapp");
+const { warmupNodes, deleteSession, startSession, requestPairingCode, listUserSessions, listAllSessions, sendWhatsAppOTP } = require("./whatsapp");
 const { runHumanChecker } = require("./checker");
 const state = require("./state");
 const proxyManager = require("./proxy_manager");
@@ -189,7 +189,7 @@ function startServer() {
     function requireCsrf(req, res, next) {
         const original = req.originalUrl || req.url || "";
         // Login-like endpoints must work before a CSRF cookie exists.
-        if (original.startsWith("/api/login") || original.startsWith("/api/register") || original.startsWith("/api/signup") || original.startsWith("/api/v1") || original.startsWith("/api/human-challenge")) return next();
+        if (original.startsWith("/api/login") || original.startsWith("/api/register") || original.startsWith("/api/signup") || original.startsWith("/api/auth/") || original.startsWith("/api/v1") || original.startsWith("/api/human-challenge")) return next();
         if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
         const cookies = parseCookies(req);
         const sent = req.headers['x-csrf-token'] || req.body?.csrfToken;
@@ -335,7 +335,7 @@ function startServer() {
     // ── 🚧 MAINTENANCE MIDDLEWARE ───────────────────────────────────
     app.use((req, res, next) => {
         const db = getDB();
-        const publicDuringMaintenance = req.path === "/" || req.path === "/login" || req.path === "/signup" || req.path.includes('/api/login') || req.path.includes('/api/register') || req.path.includes('/api/signup') || req.path.includes('/api/status') || req.path.includes('/api/public-status') || req.path.includes('/api/sysinfo') || req.path.includes('/api/whitelabel');
+        const publicDuringMaintenance = req.path === "/" || req.path === "/login" || req.path === "/signup" || req.path.includes('/api/login') || req.path.includes('/api/register') || req.path.includes('/api/signup') || req.path.includes('/api/auth/') || req.path.includes('/api/status') || req.path.includes('/api/public-status') || req.path.includes('/api/sysinfo') || req.path.includes('/api/whitelabel');
         if (db.meta?.maintenance && !publicDuringMaintenance && !req.path.includes('/api/admin')) {
             const user = verifyToken(readToken(req));
             if (!user || !db.admins.includes(Number(user.uid))) {
@@ -475,6 +475,7 @@ function startServer() {
                 id: nUid, 
                 name: user.name, 
                 username: user.username, 
+                phone: user.phone || null,
                 apiKey: user.apiKey, 
                 webhookUrl: user.webhookUrl || null,
                 lang: user.lang || "en",
@@ -489,6 +490,109 @@ function startServer() {
             isOwner: nUid === OWNER_ID
         });
     }
+
+    // ── 📱 WHATSAPP NUMBER + OTP AUTHENTICATION ─────────────────
+    const otpStore = new Map(); // phone -> { hash, exp, attempts, sentAt }
+    const OTP_TTL_MS = 5 * 60 * 1000;
+    const OTP_COOLDOWN_MS = 30 * 1000;
+    const OTP_MAX_ATTEMPTS = 5;
+
+    function hashOtp(phone, code) {
+        return crypto.createHmac("sha256", WEB_SECRET).update(`${phone}:${code}`).digest("hex");
+    }
+
+    app.post("/api/auth/send-otp", async (req, res) => {
+        const cleanPhone = String(req.body?.phone || "").replace(/[^0-9]/g, "");
+        if (cleanPhone.length < 7 || cleanPhone.length > 15) {
+            return res.status(400).json({ ok: false, message: "Enter a valid WhatsApp number with country code (e.g. 919876543210)." });
+        }
+        const existing = findUserByPhone(cleanPhone);
+        if (existing && existing.banned) {
+            return res.status(403).json({ ok: false, message: "This account is banned." });
+        }
+        const locked = isLoginLocked(req, "otp:" + cleanPhone);
+        if (locked) {
+            return res.status(429).json({ ok: false, message: `Too many attempts. Try again in ${locked}s.` });
+        }
+
+        const prev = otpStore.get(cleanPhone);
+        if (prev && Date.now() - prev.sentAt < OTP_COOLDOWN_MS) {
+            const wait = Math.ceil((OTP_COOLDOWN_MS - (Date.now() - prev.sentAt)) / 1000);
+            return res.status(429).json({ ok: false, message: `Please wait ${wait}s before requesting another OTP.`, wait });
+        }
+
+        const code = String(crypto.randomInt(100000, 1000000));
+        try {
+            await sendWhatsAppOTP(cleanPhone, code);
+            otpStore.set(cleanPhone, {
+                hash: hashOtp(cleanPhone, code),
+                exp: Date.now() + OTP_TTL_MS,
+                attempts: 0,
+                sentAt: Date.now(),
+            });
+            res.json({ ok: true, message: "Login OTP sent to your WhatsApp number.", expiresIn: 300, cooldown: 30 });
+        } catch (err) {
+            const status = err.code === "NO_NODE" ? 503 : 400;
+            res.status(status).json({ ok: false, code: err.code || "OTP_SEND_FAILED", message: err.message || "Failed to send OTP via WhatsApp." });
+        }
+    });
+
+    app.post("/api/auth/verify-otp", (req, res) => {
+        const cleanPhone = String(req.body?.phone || "").replace(/[^0-9]/g, "");
+        const code = String(req.body?.otp || "").replace(/[^0-9]/g, "");
+        const name = String(req.body?.name || "").trim();
+
+        if (cleanPhone.length < 7 || cleanPhone.length > 15 || code.length !== 6) {
+            return res.status(400).json({ ok: false, message: "Valid phone number and 6-digit OTP are required." });
+        }
+        const lockKey = "otp:" + cleanPhone;
+        const locked = isLoginLocked(req, lockKey);
+        if (locked) {
+            return res.status(429).json({ ok: false, message: `Too many failed attempts. Try again in ${locked}s.` });
+        }
+
+        const rec = otpStore.get(cleanPhone);
+        if (!rec || rec.exp < Date.now()) {
+            otpStore.delete(cleanPhone);
+            return res.status(400).json({ ok: false, message: "OTP expired or not found. Please request a new code." });
+        }
+        if (rec.attempts >= OTP_MAX_ATTEMPTS) {
+            otpStore.delete(cleanPhone);
+            recordLoginFailure(req, lockKey);
+            return res.status(429).json({ ok: false, message: "Too many wrong OTP attempts. Request a new OTP." });
+        }
+
+        const candidate = Buffer.from(hashOtp(cleanPhone, code), "hex");
+        const expected = Buffer.from(rec.hash, "hex");
+        if (candidate.length !== expected.length || !crypto.timingSafeEqual(candidate, expected)) {
+            rec.attempts++;
+            recordLoginFailure(req, lockKey);
+            return res.status(401).json({ ok: false, message: "Invalid OTP code." });
+        }
+
+        otpStore.delete(cleanPhone);
+        clearLoginFailures(req, lockKey);
+
+        const db = getDB();
+        const existing = findUserByPhone(cleanPhone);
+        if (!existing && db.meta?.maintenance) {
+            return res.status(503).json({ ok: false, message: "Registration is disabled during maintenance." });
+        }
+
+        const result = registerOrLoginPhoneUser({ phone: cleanPhone, name });
+        if (!result.ok) return res.status(400).json({ ok: false, message: result.error });
+        const user = result.user;
+        if (user.banned) return res.status(403).json({ ok: false, message: "This account is banned." });
+
+        if (result.isNew) {
+            audit(user.id, "user_register_otp", cleanPhone);
+            if (state.pushNotification) state.pushNotification(`📱 New user joined via WhatsApp OTP: +${cleanPhone}`, "info");
+        } else {
+            audit(user.id, "otp_login", cleanPhone);
+        }
+        req.authMode = "whatsapp_otp";
+        finalizeAuth(req, res, getDB(), Number(user.id), user);
+    });
 
     app.post("/api/login", (req, res) => {
         const identifier = String(req.body?.identifier || req.body?.username || req.body?.uid || "").trim();
@@ -540,6 +644,7 @@ function startServer() {
                 id: nUid,
                 name: user.name,
                 username: user.username,
+                phone: user.phone || null,
                 apiKey: user.apiKey,
                 webhookUrl: user.webhookUrl || null,
                 lang: user.lang || "en",

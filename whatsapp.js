@@ -466,6 +466,43 @@ function listAllSessions() {
     return rows.sort((a, b) => String(b.connectedAt || "").localeCompare(String(a.connectedAt || "")));
 }
 
+// ── Send WhatsApp Login OTP ──────────────────────────────────
+async function sendWhatsAppOTP(phone, otp) {
+    const cleanPhone = String(phone || "").replace(/[^0-9]/g, "");
+    if (cleanPhone.length < 7 || cleanPhone.length > 15) {
+        throw new Error("Invalid phone number. Include country code (7-15 digits).");
+    }
+    const pub = state.sortSocksByHealth(state.getPublicSocks());
+    const all = state.sortSocksByHealth(state.getConnectedSocks());
+    const sock = pub[0] || all[0];
+    if (!sock) {
+        const err = new Error("No active WhatsApp sender node is connected right now. Connect a node in Sessions (via Admin Login) first.");
+        err.code = "NO_NODE";
+        throw err;
+    }
+
+    const [waRes] = await Promise.race([
+        sock.onWhatsApp(cleanPhone),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("WhatsApp lookup timed out. Try again.")), 12000)),
+    ]);
+    if (!waRes?.exists || !waRes?.jid) {
+        throw new Error("This number is not registered on WhatsApp.");
+    }
+
+    const msg =
+        `🔐 *${config.BRAND_NAME} Login Code*\n\n` +
+        `Your OTP is: *${otp}*\n\n` +
+        `⏳ Expires in 5 minutes.\n` +
+        `Do not share this code with anyone.`;
+
+    await Promise.race([
+        sock.sendMessage(waRes.jid, { text: msg }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("WhatsApp send timed out. Try again.")), 15000)),
+    ]);
+    console.log(`📲 [WA OTP] Sent login code to +${cleanPhone}`);
+    return { ok: true, jid: waRes.jid };
+}
+
 module.exports = {
     startSession,
     requestPairingCode,
@@ -473,5 +510,6 @@ module.exports = {
     loadSavedSessions,
     listUserSessions,
     listAllSessions,
-    warmupNodes // Exporting new warmup function
+    warmupNodes,
+    sendWhatsAppOTP,
 };

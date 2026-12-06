@@ -74,33 +74,6 @@ function guessCountry(num) {
     return "🌍 Other Regions";
 }
 
-// ── Message Sending Helpers ───────────────────────────────────
-
-/**
- * Send a message that may exceed Telegram's 4096-char limit.
- */
-async function sendLongMessage(bot, chatId, text, opts = {}) {
-    const LIMIT = 4000;
-    for (let i = 0; i < text.length; i += LIMIT) {
-        const chunk = text.substring(i, i + LIMIT);
-        await bot.sendMessage(chatId, chunk, i === 0 ? opts : {}).catch(() => {});
-    }
-}
-
-/**
- * Send a broadcast report to the owner.
- */
-async function sendBroadcastReport(bot, ownerId, successList, failList) {
-    const header   = `📢 *𝗕𝗥𝗢𝗔𝗗𝗖𝗔𝗦𝗧 𝗥𝗘𝗣𝗢𝗥𝗧*\n\n`;
-    const sucPart  = successList.length
-        ? `✅ *Delivered (${successList.length}):*\n${successList.slice(0, 100).join("\n")}`
-        : "✅ *Delivered:* 0";
-    const failPart = failList.length
-        ? `\n\n❌ *Failed (${failList.length}):*\n${failList.slice(0, 50).join("\n")}`
-        : "";
-    await sendLongMessage(bot, ownerId, header + sucPart + failPart, { parse_mode: "Markdown" });
-}
-
 // ── Formatting ────────────────────────────────────────────────
 
 function fmtNum(n) { return Number(n).toLocaleString("en-IN"); }
@@ -188,27 +161,6 @@ function buildResultCSV(reg, unreg, failed = []) {
     return csv;
 }
 
-// ── Telegram Bot API 9.4 button colors (inline keyboards) ────
-// Bot API 9.4 (Feb 2026) added the field `style` to InlineKeyboardButton /
-// KeyboardButton: "primary" (blue), "success" (green), "danger" (red).
-// Every button without an explicit style gets a color: destructive labels
-// turn red, positive/payment labels turn green, everything else is blue
-// (primary). Buttons already carrying a style are left untouched.
-const _STYLE_DANGER = /🚫|❌|🗑|➖|🛑|✖|remove|ban |delete|disable|logout|revoke|clear|reset|cancel|deny|kick|decline/i;
-const _STYLE_SUCCESS = /✅|🟢|💎|🎁|redeem|upgrade|premium|activate|approve|unban|success|paid|payment|verified/i;
-
-function colorInlineKeyboard(kb) {
-    if (!Array.isArray(kb)) return kb;
-    return kb.map(row => (Array.isArray(row) ? row : []).map(btn => {
-        if (!btn || typeof btn !== "object" || btn.style) return btn;
-        const t = String(btn.text || "");
-        let style = "primary";
-        if (_STYLE_DANGER.test(t)) style = "danger";
-        else if (_STYLE_SUCCESS.test(t)) style = "success";
-        return { ...btn, style };
-    }));
-}
-
 // ── Array & File Utils ────────────────────────────────────────
 
 function safeUnlink(filePath) {
@@ -232,8 +184,6 @@ module.exports = {
     getETA,
     parseNumbers,
     guessCountry,
-    sendLongMessage,
-    sendBroadcastReport,
     fmtNum,
     fmtDuration,
     fmtBytes,
@@ -242,5 +192,4 @@ module.exports = {
     safeUnlink,
     randomDelay,
     chunkArray,
-    colorInlineKeyboard,
 };

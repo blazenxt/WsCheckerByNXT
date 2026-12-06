@@ -95,16 +95,14 @@ function applySafetyGate(sock, sessionId) {
 // (Railway volume / DATA_DIR) so nodes survive redeploys.
 const SESSION_DIR = (id) => path.join(config.DATA_ROOT, `session_${id}`);
 
-// ── Notify Admins ─────────────────────────────────────────────
-async function notifyAdmins(bot, text) {
-    const db = getDB();
-    for (const adminId of db.admins) {
-        bot.sendMessage(adminId, text, { parse_mode: "Markdown" }).catch(() => {});
-    }
+// ── Notify Admins (Web Bell + Console) ────────────────────────
+function notifyAdmins(text, type = "info") {
+    console.log(`🔔 [WA Alert] ${text}`);
+    if (state.pushNotification) state.pushNotification(text, type);
 }
 
 // ── Start / Restore a WhatsApp session ────────────────────────
-async function startSession(sessionId, displayName, requesterInfo, sessionType = "public", bot, silent = false) {
+async function startSession(sessionId, displayName, requesterInfo, sessionType = "public", silent = false) {
     if (state.sessions[sessionId]?.status === "Connecting" ||
         state.sessions[sessionId]?.status === "Connected") {
         return;
@@ -187,13 +185,7 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
                 console.log(`✅ [WA] Node Active [${sessionId}]`);
 
                 if (!silent) {
-                    await notifyAdmins(bot,
-                        `╭━━━[ 🟢 *𝗡𝗢𝗗𝗘 𝗢𝗡𝗟𝗜𝗡𝗘* ]━━━╮\n` +
-                        `┣ 📱 *Type:* ${sessionType.toUpperCase()}\n` +
-                        `┣ 🆔 *Session:* \`${sessionId}\`\n` +
-                        `┣ 👤 *Added By:* ${requesterInfo.name}\n` +
-                        `╰━━━━━━━━━━━━━━━━━━━━━━╯`
-                    );
+                    notifyAdmins(`🟢 Node Online: ${sessionType.toUpperCase()} (${sessionId}) by ${requesterInfo.name}`, "success");
                 }
             }
 
@@ -222,26 +214,19 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
                     try {
                         saveSessionMeta(sessionId, ownerId, sessionType, { banFlag: true, bannedAt: new Date().toISOString(), lastError: String(rawErr?.message || "banned by WhatsApp").slice(0, 200) });
                     } catch (_) {}
-                    console.error(`🚫 [WA] Node ${sessionId} BLOCKED by WhatsApp (${errCode}) — auto-reconnect disabled. Remove & re-add it from My Nodes after the block lifts.`);
-                    if (bot) {
-                        const txt = `🚫 *NODE BLOCKED BY WHATSAPP*\n\n🆔 Session: \`${sessionId}\`\n⚠️ WhatsApp blocked this number (${errCode}). The node will NOT auto-reconnect — retrying a blocked number makes it permanent.\n\n🛡️ What to do:\n1. Open WhatsApp on the phone and check for a ban notice.\n2. After the block lifts, remove the node (My Nodes → Delete) and add it again.`;
-                        bot.sendMessage(ownerId, txt, { parse_mode: "Markdown" }).catch(() => {});
-                        notifyAdmins(bot, `🚫 *Node blocked by WhatsApp:* \`${sessionId}\` — ${String(rawErr?.message || "").slice(0, 120)}`).catch(() => {});
+                    console.error(`🚫 [WA] Node ${sessionId} BLOCKED by WhatsApp (${errCode}) — auto-reconnect disabled. Remove & re-add it from Sessions after the block lifts.`);
+                    if (state.pushUserNotification) {
+                        state.pushUserNotification(ownerId, `🚫 Node ${sessionId} was blocked by WhatsApp (${errCode}). Remove it from Sessions and re-add once unblocked.`, "error");
                     }
+                    notifyAdmins(`🚫 Node blocked by WhatsApp: ${sessionId} (${errCode})`, "error");
                 } else if (deadCreds) {
                     _clearReconnect(sessionId);
                     _cleanupSession(sessionId);
                     deleteSessionMeta(sessionId);
                     if (usePG) pgState.dropWA(sessionId).catch(() => {}); // dead creds must not be restored next boot
 
-                    if (!silent && bot) {
-                        await notifyAdmins(bot,
-                            `╭━━━[ 🔴 *𝗡𝗢𝗗𝗘 𝗗𝗘𝗔𝗗* ]━━━╮\n` +
-                            `┣ ⚠️ *Reason:* Logged Out (${errCode})\n` +
-                            `┣ 🆔 *Session:* \`${sessionId}\`\n` +
-                            `┣ 🗑️ *Action:* Cleaned up — add it again from My Nodes.\n` +
-                            `╰━━━━━━━━━━━━━━━━━━━━━━╯`
-                        );
+                    if (!silent) {
+                        notifyAdmins(`🔴 Node Dead (Logged Out ${errCode}): ${sessionId} cleaned up.`, "error");
                     }
                 } else {
                     // Transient network/server drop → reconnect with capped
@@ -253,7 +238,7 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
                     if (tries > maxTries) {
                         _clearReconnect(sessionId);
                         console.error(`❌ [WA] Node ${sessionId} gave up after ${maxTries} reconnect tries.`);
-                        if (bot && !silent) notifyAdmins(bot, `❌ *Node offline:* \`${sessionId}\` gave up after ${maxTries} reconnect tries (${errCode}). Check the number/network, then Delete + re-add, or wait for the next boot.`).catch(() => {});
+                        if (!silent) notifyAdmins(`❌ Node offline: ${sessionId} gave up after ${maxTries} reconnect tries (${errCode}).`, "error");
                     } else {
                         const base = Math.max(Number(dynConfig.RECONNECT_DELAY) || 5000, 4000);
                         const delayMs = Math.min(base * Math.pow(1.8, tries - 1) + Math.floor(Math.random() * 3000), 120000);
@@ -262,7 +247,7 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
                             tries,
                             timer: setTimeout(async () => {
                                 delete _reconnectState[sessionId];
-                                await startSession(sessionId, displayName, requesterInfo, sessionType, bot, true);
+                                await startSession(sessionId, displayName, requesterInfo, sessionType, true);
                             }, delayMs),
                         };
                         console.log(`♻️ [WA] Node ${sessionId} dropped (${errCode}) — reconnect attempt ${tries}/${maxTries} in ${Math.round(delayMs / 1000)}s`);
@@ -341,18 +326,18 @@ function _cleanupSession(sessionId) {
 }
 
 // ── Restore sessions ──────────────────────────────────────────
-async function loadSavedSessions(bot) {
+async function loadSavedSessions() {
     const db = getDB();
     const restored = new Set();
     const stagger = async (sid, meta) => {
         if (restored.has(sid)) return;
         if (meta && meta.banFlag) {
             restored.add(sid); // remember it, but never auto-restart a blocked number
-            console.warn(`🚫 [WA] Skipping blocked node ${sid} (banned by WhatsApp) — owner can Delete it from My Nodes.`);
+            console.warn(`🚫 [WA] Skipping blocked node ${sid} (banned by WhatsApp) — owner can Delete it from Sessions.`);
             return;
         }
         restored.add(sid);
-        await startSession(sid, "Saved", { id: meta.owner, name: "System" }, meta.type || "public", bot, true);
+        await startSession(sid, "Saved", { id: meta.owner, name: "System" }, meta.type || "public", true);
         await new Promise(r => setTimeout(r, 1500)); // Stagger starts
     };
 
@@ -383,7 +368,7 @@ async function loadSavedSessions(bot) {
             n++;
         }
         if (skipped > 0) {
-            console.warn(`⚠️ [WA] ${skipped} saved node(s) have no stored credentials (they were lost in an older redeploy before Postgres storage existed). Re-add them once via /start → Add Node — they will now persist forever.`);
+            console.warn(`⚠️ [WA] ${skipped} saved node(s) have no stored credentials. Re-add them once via Sessions → Connect Node.`);
         }
         console.log(`✅ [WA] Restored ${n} auto-saved nodes (Postgres).`);
         return;

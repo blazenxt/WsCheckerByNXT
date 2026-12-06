@@ -20,7 +20,6 @@ const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "pgtest-"));
 process.env.DATABASE_URL = "postgresql://user:pass@localhost:5432/pgtest";
 process.env.PGSSLMODE = "disable";
 process.env.DATA_DIR = DATA_DIR;
-process.env.TG_TOKEN = "123456:AA-DummyTelegramTokenForSandboxTestOnly";
 process.env.OWNER_ID = "8708907310";
 process.env.PORT = "9877";
 

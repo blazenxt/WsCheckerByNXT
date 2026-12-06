@@ -14,52 +14,24 @@ const crypto  = require("crypto");
 const config = require("./config");
 const { OWNER_ID, PORT, WEB_SECRET } = config;
 const { 
-    getDB, saveDB, registerUser, isAdmin, isVIP, isSub, isBanned, verifyWebPass, setWebhook, setUserLang, 
+    getDB, saveDB, isAdmin, isVIP, isSub, isBanned, isOwner, setWebhook, setUserLang, 
     addSubscriber, removeSubscriber, addVIP, removeVIP, 
     banUser, unbanUser, addAdmin, removeAdmin, 
     getStats, generateApiKey, getUidByApiKey, 
-    setMaintenance, createVoucher, storageInfo, restoreDatabase 
+    setMaintenance, createVoucher, redeemVoucher, storageInfo, restoreDatabase,
+    findUserByLogin, verifyUserPassword, registerWebUser, changeUserPassword
 } = require("./database");
 
 const { warmupNodes, deleteSession, startSession, requestPairingCode, listUserSessions, listAllSessions } = require("./whatsapp");
+const { runHumanChecker } = require("./checker");
 const state = require("./state");
 const proxyManager = require("./proxy_manager");
-const starsMod = require("./stars"); // owner handle + plan title helpers (no side effects)
 
-// ── Telegram Mini App initData verifier (auto-login) ─────────
-// Validates initData signed by Telegram using the bot token.
-// Docs: https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
-function verifyTelegramInitData(initData, botToken) {
-    try {
-        const params = new URLSearchParams(String(initData || ""));
-        const hash = params.get("hash");
-        if (!hash) return null;
-        params.delete("hash");
-        const checkString = [...params.entries()]
-            .map(([k, v]) => `${k}=${v}`)
-            .sort()
-            .join("\n");
-        const secretKey = crypto.createHmac("sha256", "WebAppData").update(botToken).digest();
-        const calcHash = crypto.createHmac("sha256", secretKey).update(checkString).digest("hex");
-        const a = Buffer.from(calcHash, "hex");
-        const b = Buffer.from(hash, "hex");
-        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-        // Reject stale payloads (older than 24h) to prevent replays
-        const authDate = Number(params.get("auth_date") || 0);
-        if (!authDate || (Date.now() / 1000) - authDate > 86400) return null;
-        const rawUser = params.get("user");
-        if (!rawUser) return null;
-        const user = JSON.parse(rawUser);
-        if (!user || !Number(user.id)) return null;
-        return user;
-    } catch (_) { return null; }
-}
-
-function startServer(bot) {
+function startServer() {
     const app = express(); 
-    // Behind a reverse proxy (Railway, nginx, Cloudflare) trust the first hop so
+    // Behind a reverse proxy (Render, Railway, nginx, Cloudflare) trust the first hop so
     // req.ip / rate-limits / login-lockouts see real client IPs, not the proxy's.
-    if (process.env.TRUST_PROXY === "true" || config.isRailway) app.set("trust proxy", 1);
+    if (process.env.TRUST_PROXY === "true" || config.isRailway || config.isRender) app.set("trust proxy", 1);
     app.use(cors()); 
     app.use(express.json({ limit: "15mb" })); // Increased limit for massive DB exports
     app.get('/manifest.json', (req,res)=>res.sendFile(path.join(__dirname,'manifest.json')));
@@ -152,7 +124,7 @@ function startServer(bot) {
     function clearLoginFailures(req, uid) { loginFailures.delete(loginKey(req, uid)); }
 
     function b64url(obj) { return Buffer.from(JSON.stringify(obj)).toString("base64url"); }
-    function sign(data) { return crypto.createHmac("sha256", WEB_SECRET || config.TG_TOKEN).update(data).digest("base64url"); }
+    function sign(data) { return crypto.createHmac("sha256", WEB_SECRET).update(data).digest("base64url"); }
     const revokedSids = new Set();
     const deviceSessions = new Map();
     // Hydrate web login sessions from the DB document so that logged-in
@@ -217,7 +189,7 @@ function startServer(bot) {
     function requireCsrf(req, res, next) {
         const original = req.originalUrl || req.url || "";
         // Login-like endpoints must work before a CSRF cookie exists.
-        if (original.startsWith("/api/login") || original.startsWith("/api/tg-auth") || original.startsWith("/api/v1") || original.startsWith("/api/human-challenge")) return next();
+        if (original.startsWith("/api/login") || original.startsWith("/api/register") || original.startsWith("/api/signup") || original.startsWith("/api/v1") || original.startsWith("/api/human-challenge")) return next();
         if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
         const cookies = parseCookies(req);
         const sent = req.headers['x-csrf-token'] || req.body?.csrfToken;
@@ -295,17 +267,47 @@ function startServer(bot) {
         if (!u.apiKeys) u.apiKeys = [];
         return { db, u, id };
     }
-    // Shared force-join engine (same logic as the bot commands/callbacks):
-    // resolves usernames/ids/invite links, reports bot-permission problems
-    // honestly and never silently bypasses private invite-link channels.
-    async function checkForceJoin(uid) {
-        return require("./force_join").checkForceJoin(uid, bot);
-    }
-
     if (!state.jobQueue) state.jobQueue = [];
-    function emitCheckJob(uid, numbers) {
-        state.initWebState(uid, numbers.length);
-        bot.emit("message", { from: { id: uid, first_name: "Web", username: "Web" }, chat: { id: uid }, text: numbers.join("\n") });
+    function startWebCheckJob(uid, numbers) {
+        const nUid = Number(uid);
+        const db = getDB();
+        const dynConfig = config.dynamic;
+        if (isBanned(nUid) && !isOwner(nUid)) {
+            return { ok: false, status: 403, error: "Access denied. Your account is banned." };
+        }
+        if (db.meta?.maintenance && !isAdmin(nUid)) {
+            return { ok: false, status: 503, error: "System is under maintenance. Try again later." };
+        }
+        if (state.isProcessing(nUid)) {
+            return { ok: false, status: 409, error: "A check job is already running for your account." };
+        }
+        if (state.processingUsers.size >= (dynConfig.MAX_PARALLEL || 5)) {
+            const job = enqueueCheckJob(nUid, numbers, "web");
+            return { ok: true, queued: true, position: state.jobQueue.length, jobId: job.id };
+        }
+
+        let userLimit = dynConfig.FREE_LIMIT;
+        if (isOwner(nUid) || isAdmin(nUid)) userLimit = 9999999;
+        else if (String(dynConfig.SYSTEM_MODE || "subscription").toLowerCase() === "free") userLimit = dynConfig.VIP_LIMIT;
+        else if (isVIP(nUid)) userLimit = dynConfig.VIP_LIMIT;
+        else if (isSub(nUid)) userLimit = dynConfig.PRO_LIMIT;
+
+        if (numbers.length > userLimit) {
+            return { ok: false, status: 403, error: `Limit exceeded! Your tier allows up to ${userLimit} numbers per batch (sent ${numbers.length}).` };
+        }
+
+        const activeSocks = state.getActiveSocksForUser(nUid);
+        if (activeSocks.length === 0) {
+            return { ok: false, status: 400, error: "No active WhatsApp nodes available. Connect a node in Sessions first." };
+        }
+
+        state.addProcessing(nUid);
+        state.initWebState(nUid, numbers.length);
+        runHumanChecker(nUid, numbers, activeSocks).catch((err) => {
+            console.error("❌ Checker crash:", err);
+            state.removeProcessing(nUid);
+        });
+        return { ok: true, queued: false };
     }
     function enqueueCheckJob(uid, numbers, source = 'web') {
         const job = { id: crypto.randomBytes(8).toString('hex'), uid, numbers, source, status:'Queued', queuedAt:new Date().toISOString() };
@@ -318,9 +320,12 @@ function startServer(bot) {
             const dyn = config.dynamic;
             while (state.jobQueue.length && state.processingUsers.size < (dyn.MAX_PARALLEL || 5)) {
                 const job = state.jobQueue.shift();
-                if (!job || state.isProcessing(job.uid)) { if(job) state.jobQueue.push(job); break; }
-                emitCheckJob(job.uid, job.numbers);
-                if (state.pushUserNotification) state.pushUserNotification(job.uid, `🚀 Queued job started: ${job.numbers.length} numbers`, 'info');
+                if (!job) break;
+                if (state.isProcessing(job.uid)) { state.jobQueue.push(job); break; }
+                const res = startWebCheckJob(job.uid, job.numbers);
+                if (res.ok && !res.queued && state.pushUserNotification) {
+                    state.pushUserNotification(job.uid, `🚀 Queued job started: ${job.numbers.length} numbers`, 'info');
+                }
             }
         } catch(e) { console.error('Queue processor error:', e.message); }
     }
@@ -330,7 +335,7 @@ function startServer(bot) {
     // ── 🚧 MAINTENANCE MIDDLEWARE ───────────────────────────────────
     app.use((req, res, next) => {
         const db = getDB();
-        const publicDuringMaintenance = req.path === "/" || req.path.includes('/api/login') || req.path.includes('/api/tg-auth') || req.path.includes('/api/status') || req.path.includes('/api/sysinfo');
+        const publicDuringMaintenance = req.path === "/" || req.path === "/login" || req.path === "/signup" || req.path.includes('/api/login') || req.path.includes('/api/register') || req.path.includes('/api/signup') || req.path.includes('/api/status') || req.path.includes('/api/public-status') || req.path.includes('/api/sysinfo') || req.path.includes('/api/whitelabel');
         if (db.meta?.maintenance && !publicDuringMaintenance && !req.path.includes('/api/admin')) {
             const user = verifyToken(readToken(req));
             if (!user || !db.admins.includes(Number(user.uid))) {
@@ -440,7 +445,7 @@ function startServer(bot) {
         if (isAdm) storage.dataRoot = sInfo.dataRoot;
         res.json({ 
             ok: true, 
-            botInfo: state.BOT_INFO, 
+            appInfo: state.APP_INFO, 
             sessions: isAdm ? sess : sess.map(s => ({ status: s.status, type: s.type })), 
             activeTasks: state.processingUsers.size,
             systemMode: String(config.dynamic.SYSTEM_MODE || "subscription").toLowerCase(), 
@@ -485,58 +490,42 @@ function startServer(bot) {
         });
     }
 
-    app.post("/api/login", async (req, res) => {
-        const { uid, password } = req.body; 
-        const db = getDB(); 
-        const nUid = Number(uid);
-        const locked = isLoginLocked(req, nUid);
+    app.post("/api/login", (req, res) => {
+        const identifier = String(req.body?.identifier || req.body?.username || req.body?.uid || "").trim();
+        const password = req.body?.password;
+        const lockSubject = identifier.toLowerCase() || "unknown";
+        const locked = isLoginLocked(req, lockSubject);
         if (locked) return res.status(429).json({ ok: false, message: `Too many login attempts. Try after ${locked}s.` });
-        const user = db.users[nUid];
-        
-        if (!user || !user.web_pass || !password || !verifyWebPass(user.web_pass, password) || user.banned) {
-            recordLoginFailure(req, nUid);
-            return res.json({ ok: false, message: "Invalid credentials or Banned." });
+
+        const db = getDB();
+        const user = findUserByLogin(identifier);
+        if (!user || !password || !verifyUserPassword(user, password) || user.banned) {
+            recordLoginFailure(req, lockSubject);
+            return res.status(401).json({ ok: false, message: "Invalid credentials or account is banned." });
         }
-        const fj = await checkForceJoin(nUid);
-        if (!fj.ok) return res.status(403).json({ ok: false, message: "Please join required channels first.", forceJoin: fj.missing });
-        clearLoginFailures(req, nUid);
+        clearLoginFailures(req, lockSubject);
+        user.lastSeen = new Date().toISOString();
+        saveDB(db);
         req.authMode = "password";
-        finalizeAuth(req, res, db, nUid, user);
+        finalizeAuth(req, res, db, Number(user.id), user);
     });
 
-    // ── 🛜 TELEGRAM MINI APP AUTO-LOGIN ─────────────────────────
-    // When the dashboard is opened inside Telegram (Mini App), Telegram sends
-    // signed initData (user + auth_date + hash). We verify the HMAC-SHA256
-    // signature with the bot token, auto-register the user and issue a normal
-    // web session — no web password needed inside Telegram.
-    app.post("/api/tg-auth", async (req, res) => {
-        try {
-            const initData = req.body?.initData || req.body?.tg_init_data || "";
-            const tgUser = verifyTelegramInitData(initData, config.TG_TOKEN);
-            if (!tgUser) return res.status(401).json({ ok: false, message: "Telegram verification failed. Open the dashboard from the bot's Mini App." });
-
-            const nUid = Number(tgUser.id);
-            const db = getDB();
-            if (db.users[nUid]?.banned) return res.status(403).json({ ok: false, message: "Access denied." });
-
-            registerUser({
-                id: nUid,
-                first_name: tgUser.first_name || tgUser.firstName || "Telegram User",
-                username: tgUser.username || "NoUser",
-            });
-            const user = getDB().users[nUid];
-
-            const fj = await checkForceJoin(nUid);
-            if (!fj.ok) return res.status(403).json({ ok: false, message: "Please join required channels first.", forceJoin: fj.missing });
-
-            if (state.pushUserNotification) state.pushUserNotification(nUid, "🛜 Logged in via Telegram Mini App", "info");
-            req.authMode = "telegram";
-            finalizeAuth(req, res, getDB(), nUid, user);
-        } catch (err) {
-            console.error("❌ [tg-auth] Auto-login failed:", err.message);
-            res.status(500).json({ ok: false, message: "Auto-login service error. Please use the ID + web password from the bot.", error: err.message });
+    function handleRegister(req, res) {
+        const db = getDB();
+        if (db.meta?.maintenance) {
+            return res.status(503).json({ ok: false, message: "Registration is disabled during maintenance." });
         }
-    });
+        const { username, password, name, email } = req.body || {};
+        const created = registerWebUser({ username, password, name, email });
+        if (!created.ok) return res.status(400).json({ ok: false, message: created.error });
+        const user = created.user;
+        audit(user.id, "user_register", user.username, { email: user.email || null });
+        if (state.pushNotification) state.pushNotification(`👤 New user registered: @${user.username}`, "info");
+        req.authMode = "register";
+        finalizeAuth(req, res, getDB(), Number(user.id), user);
+    }
+    app.post("/api/register", handleRegister);
+    app.post("/api/signup", handleRegister);
 
 
 
@@ -599,6 +588,52 @@ function startServer(bot) {
         res.json({ ok: true, lang });
     });
 
+    app.post("/api/user/change-password", requireAuth, (req, res) => {
+        const { currentPassword, newPassword } = req.body || {};
+        if (!newPassword || String(newPassword).length < 6) {
+            return res.status(400).json({ ok: false, error: "New password must be at least 6 characters." });
+        }
+        const db = getDB();
+        const u = db.users[req.user.uid];
+        if (!u) return res.status(404).json({ ok: false, error: "User not found." });
+        if ((u.passwordHash || u.web_pass) && !verifyUserPassword(u, currentPassword)) {
+            return res.status(401).json({ ok: false, error: "Current password is incorrect." });
+        }
+        changeUserPassword(req.user.uid, newPassword);
+        audit(req.user.uid, "password_change", req.user.uid);
+        res.json({ ok: true });
+    });
+
+    app.post("/api/user/redeem-voucher", requireAuth, (req, res) => {
+        const code = String(req.body?.code || "").trim().toUpperCase();
+        if (!code) return res.status(400).json({ ok: false, error: "Voucher code is required." });
+        const result = redeemVoucher(req.user.uid, code);
+        if (!result) return res.status(400).json({ ok: false, error: "Invalid, expired, or already used voucher code." });
+        audit(req.user.uid, "voucher_redeem", code, result);
+        if (state.pushUserNotification) state.pushUserNotification(req.user.uid, `🎁 Activated ${result.type} for ${result.days} day(s)!`, "success");
+        res.json({ ok: true, ...result });
+    });
+
+    app.get("/api/support/messages", requireAuth, (req, res) => {
+        res.json({ ok: true, history: state.chats[String(req.user.uid)] || [] });
+    });
+
+    app.post("/api/support/send", requireAuth, (req, res) => {
+        const text = String(req.body?.text || "").trim();
+        if (!text) return res.status(400).json({ ok: false, error: "Message cannot be empty." });
+        const uid = String(req.user.uid);
+        const db = getDB();
+        const u = db.users[req.user.uid] || {};
+        if (!state.chats[uid]) state.chats[uid] = [];
+        state.chats[uid].push({
+            sender: "user",
+            text,
+            ts: new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }),
+        });
+        state.pushNotification(`💬 Support msg from ${u.name || u.username || uid}`, "info");
+        res.json({ ok: true, history: state.chats[uid] });
+    });
+
     app.post("/api/user/generate-api", requireAuth, (req, res) => {
         const uid = req.user.uid;
         if (!isSub(uid)) return res.status(403).json({ ok: false, error: "PRO/VIP required." });
@@ -628,7 +663,7 @@ function startServer(bot) {
             const slot = `s_${uid}_${Date.now()}`;
             
             // Start Socket Process
-            await startSession(slot, u, { id: Number(uid), name: u, username: "N/A" }, sessionType, bot);
+            await startSession(slot, u, { id: Number(uid), name: u, username: "N/A" }, sessionType);
             
             // Wait for Baileys to Boot
             await new Promise(r => setTimeout(r, 6000));
@@ -636,9 +671,6 @@ function startServer(bot) {
             
             // Request Pair Code
             const code = await requestPairingCode(slot, num);
-            
-            // Backup code to Telegram
-            bot.sendMessage(uid, `🔑 *${config.PAIRING_BRAND} Pairing Code:* \`${code}\`\n🎖️ Type: ${sessionType === "public" ? "🌍 PUBLIC (shared pool)" : "🔒 PRIVATE (your checks only)"}\n⏳ Expires in 30s — WhatsApp → Linked Devices → Pair. Type the code exactly.`, { parse_mode: "Markdown" }).catch(()=>{});
             
             res.json({ ok: true, code, type: sessionType, brand: config.PAIRING_BRAND });
         } catch (e) { 
@@ -673,7 +705,7 @@ function startServer(bot) {
         if (row.owner !== req.user.uid && !isAdmin(req.user.uid)) return res.status(403).json({ ok: false, error: "You can only reconnect your own sessions." });
         if (row.status === "Blocked") return res.status(400).json({ ok: false, error: "This node is blocked by WhatsApp — remove it and re-add after the block lifts." });
         try {
-            await startSession(sid, "User", { id: row.owner, name: "User" }, row.type, bot, false);
+            await startSession(sid, "User", { id: row.owner, name: "User" }, row.type, false);
             res.json({ ok: true, sid });
         } catch (e) {
             res.status(500).json({ ok: false, error: e.message || "Failed to reconnect." });
@@ -712,9 +744,9 @@ function startServer(bot) {
         if (!Array.isArray(req.body.numbers)) return res.status(400).json({ ok: false, error: "numbers must be an array" });
         const numbers = req.body.numbers.map(n => String(n).replace(/[^0-9]/g, "")).filter(n => n.length >= 7 && n.length <= 15);
         if (!numbers.length) return res.status(400).json({ ok: false, error: "No valid numbers" });
-        state.initWebState(uid, numbers.length);
-        bot.emit("message", { from: { id: uid, first_name: "Web", username: "Web" }, chat: { id: uid }, text: numbers.join("\n") });
-        res.json({ ok: true });
+        const r = startWebCheckJob(uid, numbers);
+        if (!r.ok) return res.status(r.status || 400).json({ ok: false, error: r.error });
+        res.json(r);
     });
 
     app.post("/api/cancel/:uid", requireAuth, (req, res) => {
@@ -757,9 +789,9 @@ function startServer(bot) {
         let job; try { job = JSON.parse(fs.readFileSync(file, "utf8")); } catch (_) {}
         const numbers = (job?.remaining || []).map(n => String(n).replace(/[^0-9]/g, "")).filter(n => n.length >= 7 && n.length <= 15);
         if (!numbers.length) return res.status(400).json({ ok:false, error:"No remaining numbers" });
-        state.initWebState(uid, numbers.length);
-        bot.emit("message", { from:{ id:uid, first_name:"Web", username:"Web" }, chat:{ id:uid }, text:numbers.join("\n") });
-        res.json({ ok:true, remaining:numbers.length });
+        const r = startWebCheckJob(uid, numbers);
+        if (!r.ok) return res.status(r.status || 400).json({ ok: false, error: r.error });
+        res.json({ ok:true, remaining:numbers.length, queued: !!r.queued });
     });
     
 
@@ -812,130 +844,13 @@ function startServer(bot) {
     app.post("/api/admin/whitelabel", requireOwner, (req,res)=>{ const db=ensureFeatureDB(getDB()); db.meta.whiteLabel={...db.meta.whiteLabel,...req.body}; saveDB(db); audit(req.user.uid,'whitelabel_update','branding',db.meta.whiteLabel); res.json({ok:true,whiteLabel:db.meta.whiteLabel}); });
 
 
-    // ── Force Join Settings ──
-    app.get("/api/force-join", requireAuth, async (req, res) => res.json({ ok:true, settings:{ enabled:!!config.dynamic.FORCE_JOIN_ENABLED, channels:config.dynamic.FORCE_JOIN_CHANNELS||[] }, status: await checkForceJoin(req.user.uid) }));
-    app.post("/api/admin/force-join", requireAdmin, (req, res) => { const enabled=!!req.body.enabled; const channels=Array.isArray(req.body.channels)?req.body.channels:[]; const ok=config.setDynamicConfig({ FORCE_JOIN_ENABLED:enabled, FORCE_JOIN_CHANNELS:channels }); audit(req.user.uid,'force_join_update','settings',{enabled,channels}); res.json({ ok, settings:{enabled,channels} }); });
-    // Same probe as the bot's /forcejoin_test (bot-side channel check).
-    app.get("/api/admin/force-join/test", requireAdmin, async (req, res) => {
-        try {
-            const { probeChannel } = require("./force_join");
-            const channels = config.dynamic.FORCE_JOIN_CHANNELS || [];
-            const results = [];
-            for (const ch of channels) {
-                try { results.push(await probeChannel(bot, ch, Number(req.user.uid))); }
-                catch (e) { results.push({ label: ch.title || ch.chatId || "channel", reason: "crashed", detail: e.message }); }
-            }
-            res.json({ ok: true, results });
-        } catch (e) { res.json({ ok: false, error: e.message }); }
-    });
-
     app.post("/api/premium-request", requireAuth, (req, res) => { 
         const uid = req.user.uid;
         const db = getDB();
-        const u = db.users[uid]?.name || uid;
-        state.pushNotification(`💎 PRO Upgrade Requested by ${u}`, 'gold');
-        db.admins.forEach(aid => {
-            bot.sendMessage(aid, `🚨 *UPGRADE REQUEST*
-┣ 👤 Name: ${u}
-┣ 🆔 ID: \`${uid}\``, {
-                parse_mode: "Markdown",
-                reply_markup: { inline_keyboard: [[{ text: "✅ Approve PRO 30d", callback_data: `apr_sub_${uid}` }]] }
-            }).catch(()=>{});
-        });
+        const u = db.users[uid]?.name || db.users[uid]?.username || uid;
+        state.pushNotification(`💎 PRO Upgrade Requested by ${u} (ID: ${uid})`, 'gold');
+        if (state.pushUserNotification) state.pushUserNotification(uid, "💎 Upgrade request sent to admins.", "info");
         res.json({ ok: true }); 
-    });
-
-    // ============================================================
-    // ⭐ TELEGRAM STARS PLAN SHOP — API (used by the web / Mini App)
-    // ============================================================
-    // Same catalog the bot shop shows, including the one-time trial (already
-    // filtered per user — used trials disappear). Trial payment/grant guards
-    // live bot-side (pre_checkout + successful_payment), so web needs none.
-    function starPlansPublic(uid) {
-        try {
-            if (starsMod.visiblePlans) return starsMod.visiblePlans(uid);
-        } catch (_) {}
-        const d = config.dynamic || {};
-        const list = Array.isArray(d.STARS_PLANS) ? d.STARS_PLANS : [];
-        return list
-            .filter(p => p && p.id && p.tier && Number(p.days) && Number(p.stars))
-            .map(p => ({ id: p.id, tier: String(p.tier).toUpperCase(), days: Number(p.days), stars: Number(p.stars) }));
-    }
-    // List the Stars catalog for the shop UI (auth required).
-    app.get("/api/stars/plans", requireAuth, (req, res) => {
-        res.json({ ok: true, enabled: !!config.dynamic.STARS_ENABLED, plans: starPlansPublic(Number(req.user.uid)) });
-    });
-    // Create a Stars invoice link for the logged-in user (Mini App purchase).
-    app.post("/api/stars/create-invoice", requireAuth, async (req, res) => {
-        try {
-            if (!config.dynamic.STARS_ENABLED) return res.status(400).json({ ok: false, error: "Stars shop is disabled." });
-            const planId = String((req.body && req.body.planId) || "");
-            const plan = starPlansPublic(Number(req.user.uid)).find(p => p.id === planId);
-            if (!plan) return res.status(400).json({ ok: false, error: "Invalid plan." });
-            const uid = Number(req.user.uid);
-            const payload = `${plan.id}:${uid}:${Date.now()}`;
-            const title = `${plan.tier} — ${plan.days} Day${plan.days > 1 ? "s" : ""}`;
-            const description = `WS CHECKER ${plan.tier} upgrade. ${plan.days} day${plan.days > 1 ? "s" : ""}. Auto-activated instantly on payment.`;
-            const link = await bot.createInvoiceLink(
-                title, description, payload, "",
-                "XTR", [{ label: `${plan.tier} ${plan.days} Day${plan.days > 1 ? "s" : ""}`, amount: plan.stars }]
-            );
-            audit(req.user.uid, "stars_invoice", planId, { stars: plan.stars });
-            res.json({ ok: true, invoiceUrl: link, plan, title, description });
-        } catch (e) {
-            console.error("❌ [Stars] create-invoice error:", e.message);
-            res.status(500).json({ ok: false, error: "Could not create Stars invoice." });
-        }
-    });
-    // Owner/Support handle (no @) for "pay via Binance/crypto — contact owner".
-    app.get("/api/stars/support", requireAuth, (req, res) => {
-        const username = starsMod.ownerHandle ? starsMod.ownerHandle() : config.SUPPORT_USERNAME || "";
-        res.json({ ok: true, username });
-    });
-    // Owner/Admin: view + edit the Stars catalog live.
-    app.get("/api/admin/stars", requireAdmin, (req, res) => {
-        res.json({ ok: true, enabled: !!config.dynamic.STARS_ENABLED, plans: config.dynamic.STARS_PLANS || [] });
-    });
-    app.post("/api/admin/stars", requireOwner, (req, res) => {
-        const enabled = req.body && typeof req.body.enabled === "boolean" ? req.body.enabled : !!config.dynamic.STARS_ENABLED;
-        const plans = Array.isArray(req.body && req.body.plans) ? req.body.plans : (config.dynamic.STARS_PLANS || []);
-        const ok = config.setDynamicConfig({ STARS_ENABLED: enabled, STARS_PLANS: plans });
-        if (ok) audit(req.user.uid, "stars_config", "shop", { enabled, plans });
-        res.json({ ok, enabled, plans });
-    });
-    // Local Stars payment ledger (newest first, capped).
-    app.get("/api/admin/stars/ledger", requireAdmin, (req, res) => {
-        const { listStarsPayments } = require("./database");
-        res.json({ ok: true, payments: listStarsPayments().slice(0, 200) });
-    });
-    // Live Telegram-side balance + recent transactions (ground truth).
-    app.get("/api/admin/stars/balance", requireAdmin, async (req, res) => {
-        try {
-            const ov = await starsMod.getStarsOverview(20);
-            res.json({ ok: true, balance: ov.balance, balanceError: ov.balanceError, transactions: ov.transactions, txnError: ov.txnError });
-        } catch (e) { res.json({ ok: false, error: e.message }); }
-    });
-    // Owner refund — same shared core as the bot's /refundstars.
-    app.post("/api/admin/stars/refund", requireOwner, async (req, res) => {
-        const arg = String((req.body && (req.body.chargeId || req.body.uid)) || "");
-        const r = await starsMod.refundStarsCharge(arg);
-        try { audit(req.user.uid, "stars_refund", arg, { ok: r.ok, code: r.code || null }); } catch (_) {}
-        if (!r.ok) return res.json({ ok: false, code: r.code, error: r.error || r.code, diag: r.diag || "" });
-        const rec = r.rec;
-        const buyerMsg = r.stillActive
-            ? `⭐ Refund processed — ${rec.stars} Star${Number(rec.stars) === 1 ? "" : "s"} back in your Stars balance. Your ${rec.tier} stays active till ${new Date(r.remaining).toLocaleDateString("en-GB")}.`
-            : `⭐ Refund processed — ${rec.stars} Star${Number(rec.stars) === 1 ? "" : "s"} back in your Stars balance. Your ${rec.tier} access has ended.`;
-        try { await bot.sendMessage(Number(rec.uid), buyerMsg); } catch (_) {}
-        try {
-            await bot.sendMessage(config.OWNER_ID,
-                `💸 *Stars refund (web)* — ${rec.stars} ⭐ → uid ${rec.uid}\n🧾 ${rec.chargeId}`,
-                { parse_mode: "Markdown" });
-        } catch (_) {}
-        res.json({
-            ok: true, status: r.ok, chargeId: r.cid, uid: Number(rec.uid),
-            stars: rec.stars, tier: rec.tier, stillActive: r.stillActive,
-            payerFixed: r.payerFixed, resolvedByUid: r.resolvedByUid, diag: r.diag || "",
-        });
     });
 
     // ============================================================
@@ -960,9 +875,9 @@ function startServer(bot) {
     app.get("/api/admin/abuse", requireAdmin, (req,res)=>{ const db=getDB(); const suspects=Object.values(db.users||{}).filter(u=>u.banned||u.count>100000).map(u=>({id:u.id,name:u.name,banned:u.banned,count:u.count||0})); res.json({ok:true,suspects}); });
     app.get("/api/admin/feature-flags", requireAdmin, (req,res)=>{ const db=ensureFeatureDB(getDB()); if(!db.meta.featureFlags) db.meta.featureFlags={api:true,batchApi:true,webhooks:true,publicShare:true,proxyPool:true,pwa:true}; res.json({ok:true,features:db.meta.featureFlags}); });
     app.post("/api/admin/feature-flags", requireOwner, (req,res)=>{ const db=ensureFeatureDB(getDB()); db.meta.featureFlags={...(db.meta.featureFlags||{}),...(req.body.features||{})}; saveDB(db); audit(req.user.uid,'feature_flags','system',db.meta.featureFlags); res.json({ok:true,features:db.meta.featureFlags}); });
-    app.post("/api/admin/backup-encrypted", requireOwner, (req,res)=>{ try{ const raw=Buffer.from(JSON.stringify(getDB())); const iv=crypto.randomBytes(12); const key=crypto.createHash('sha256').update(WEB_SECRET||config.TG_TOKEN).digest(); const cipher=crypto.createCipheriv('aes-256-gcm',key,iv); const enc=Buffer.concat([cipher.update(raw),cipher.final()]); const tag=cipher.getAuthTag(); const out=Buffer.concat([iv,tag,enc]); const file=path.join(config.DATA_ROOT,`backup_${Date.now()}.enc`); fs.writeFileSync(file,out); audit(req.user.uid,'encrypted_backup','db',{file:path.basename(file)}); res.json({ok:true,file:path.basename(file)}); }catch(e){res.status(500).json({ok:false,error:e.message});} });
+    app.post("/api/admin/backup-encrypted", requireOwner, (req,res)=>{ try{ const raw=Buffer.from(JSON.stringify(getDB())); const iv=crypto.randomBytes(12); const key=crypto.createHash('sha256').update(WEB_SECRET).digest(); const cipher=crypto.createCipheriv('aes-256-gcm',key,iv); const enc=Buffer.concat([cipher.update(raw),cipher.final()]); const tag=cipher.getAuthTag(); const out=Buffer.concat([iv,tag,enc]); const file=path.join(config.DATA_ROOT,`backup_${Date.now()}.enc`); fs.writeFileSync(file,out); audit(req.user.uid,'encrypted_backup','db',{file:path.basename(file)}); res.json({ok:true,file:path.basename(file)}); }catch(e){res.status(500).json({ok:false,error:e.message});} });
     app.post("/api/admin/backup-schedule", requireOwner, (req,res)=>{ const db=ensureFeatureDB(getDB()); db.meta.backupSchedule={enabled:!!req.body.enabled, intervalHours:Number(req.body.intervalHours||6), keep:Number(req.body.keep||10)}; saveDB(db); audit(req.user.uid,'backup_schedule','db',db.meta.backupSchedule); res.json({ok:true,schedule:db.meta.backupSchedule}); });
-    app.post("/api/admin/backup-restore", requireOwner, (req,res)=>{ try{ const buf=Buffer.from(String(req.body.data||''),'base64'); const iv=buf.subarray(0,12), tag=buf.subarray(12,28), enc=buf.subarray(28); const key=crypto.createHash('sha256').update(WEB_SECRET||config.TG_TOKEN).digest(); const dec=crypto.createDecipheriv('aes-256-gcm',key,iv); dec.setAuthTag(tag); const raw=Buffer.concat([dec.update(enc),dec.final()]); const parsed=JSON.parse(raw.toString('utf8')); restoreDatabase(parsed); audit(req.user.uid,'backup_restore','db'); res.json({ok:true}); }catch(e){res.status(400).json({ok:false,error:e.message});} });
+    app.post("/api/admin/backup-restore", requireOwner, (req,res)=>{ try{ const buf=Buffer.from(String(req.body.data||''),'base64'); const iv=buf.subarray(0,12), tag=buf.subarray(12,28), enc=buf.subarray(28); const key=crypto.createHash('sha256').update(WEB_SECRET).digest(); const dec=crypto.createDecipheriv('aes-256-gcm',key,iv); dec.setAuthTag(tag); const raw=Buffer.concat([dec.update(enc),dec.final()]); const parsed=JSON.parse(raw.toString('utf8')); restoreDatabase(parsed); audit(req.user.uid,'backup_restore','db'); res.json({ok:true}); }catch(e){res.status(400).json({ok:false,error:e.message});} });
 
     // ── Proxy Pool Management ──
     app.get("/api/admin/proxies", requireAdmin, (req, res) => {
@@ -1002,8 +917,7 @@ function startServer(bot) {
         const { targetUid, text } = req.body;
         if (!state.chats[targetUid]) state.chats[targetUid] = [];
         state.chats[targetUid].push({ sender: 'admin', text, ts: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) });
-        
-        await bot.sendMessage(targetUid, `👨‍💻 *Admin Reply:*\n\n${text}`, { parse_mode: "Markdown" }).catch(()=>{});
+        if (state.pushUserNotification) state.pushUserNotification(targetUid, `💬 Support Reply: ${String(text).slice(0, 80)}`, "info");
         res.json({ ok: true });
     });
 
@@ -1017,7 +931,7 @@ function startServer(bot) {
     app.post("/api/admin/maintenance", requireAdmin, (req, res) => {
         const maintOn = req.body.state; 
         setMaintenance(maintOn);
-        bot.sendMessage(OWNER_ID, `🚧 *Maintenance Mode:* ${maintOn ? 'ON' : 'OFF'}`, {parse_mode:"Markdown"}).catch(()=>{});
+        state.pushNotification(`🚧 Maintenance Mode: ${maintOn ? 'ON' : 'OFF'}`, 'gold');
         res.json({ ok: true, maintenance: maintOn });
     });
 
@@ -1069,14 +983,17 @@ function startServer(bot) {
 
     app.post("/api/admin/broadcast", requireAdmin, async (req, res) => {
         const db = getDB();
+        const text = String(req.body?.text || "").trim();
+        if (!text) return res.status(400).json({ ok: false, error: "Broadcast text required." });
         const uids = Object.keys(db.users);
         let sent = 0;
         for (const id of uids) { 
-            try {
-                await bot.sendMessage(id, `📢 *𝗪𝗘𝗕 𝗕𝗥𝗢𝗔𝗗𝗖𝗔𝗦𝗧*\n\n${req.body.text}\n\n✅ _WS CHECKER v6_`, { parse_mode: "Markdown" }); 
+            if (state.pushUserNotification) {
+                state.pushUserNotification(id, `📢 ${text}`, "gold");
                 sent++;
-            } catch(e){}
+            }
         }
+        audit(req.user.uid, "broadcast", "all", { sent });
         res.json({ ok: true, sent });
     });
 
@@ -1085,50 +1002,7 @@ function startServer(bot) {
         res.json({ ok: true, users: db.users, admins: db.admins, subs: db.subscribers, vips: db.vips, banned: db.banned || [] }); 
     });
     
-    app.get("/api/public-status", (req,res)=>{ const db=getDB(); const sInfo=storageInfo(); res.json({ok:true, botInfo:state.BOT_INFO, sessions:Object.values(state.sessions).filter(s=>s.status==='Connected').length, queue:(state.jobQueue||[]).length, maintenance:db.meta?.maintenance, uptime:process.uptime(), storage:{backend:sInfo.backend, volumeMounted:sInfo.volumeMounted, pgConnected:sInfo.pgConnected, dataRootDurable:sInfo.dataRootDurable, durable:sInfo.durable}}); });
-
-    // ── ⚙️ AUTO-SETUP STATUS (public, no secrets) ──────────────
-    // Shows what the server configured automatically and whether the
-    // one-time @BotFather domain whitelist is still pending.
-    app.get("/api/setup-status", (req, res) => {
-        const s = state.autoSetup || {};
-        res.json({
-            ok: true,
-            autoSetupEnabled: config.AUTO_SETUP,
-            botUsername: state.BOT_INFO?.username || null,
-            appUrl: s.appUrl || config.MENU_BUTTON_URL || config.DASHBOARD_URL,
-            appLink: s.appLink || null,
-            directAppReady: !!(s.directAppReady),
-            miniAppLink: (state.BOT_INFO?.username)
-                ? (s.directAppReady
-                    ? `https://t.me/${state.BOT_INFO.username}/${s.directSlug || "app"}`
-                    : `https://t.me/${state.BOT_INFO.username}?startapp`)
-                : null,
-            directMiniAppLink: state.BOT_INFO?.username ? `https://t.me/${state.BOT_INFO.username}/${(s && s.directSlug) || "app"}` : null,
-            lastRunAt: s.at || null,
-            menuButtonActive: !!s.menuButtonActive,
-            whitelistPending: !!s.whitelistPending,
-            summary: s.summary || "Auto-setup has not run yet.",
-            menuButtonError: s.menuButtonError || null,
-            menuButtonStored: s.menuButtonStored || null,
-            profilePhotoActive: !!s.profilePhotoActive,
-            storedName: s.storedName || null,
-            backend: (typeof require("./database").dbBackend === "function") ? require("./database").dbBackend() : "file",
-            platform: config.isRailway ? "railway" : "other",
-        });
-    });
-
-    // ── ⚙️ RE-RUN AUTO-SETUP (owner only) ─────────────────────
-    // Use after whitelisting the domain in @BotFather — no redeploy needed.
-    app.post("/api/admin/auto-setup", requireOwner, async (req, res) => {
-        try {
-            const r = await require("./auto_setup").runAutoSetup(bot);
-            audit(req.user.uid, 'auto_setup', 'bot', { menuButtonActive: !!r.menuButtonActive, whitelistPending: !!r.whitelistPending });
-            res.json({ ok: true, ...r });
-        } catch (e) {
-            res.status(500).json({ ok: false, error: e.message });
-        }
-    });
+    app.get("/api/public-status", (req,res)=>{ const db=getDB(); const sInfo=storageInfo(); res.json({ok:true, appInfo:state.APP_INFO, sessions:Object.values(state.sessions).filter(s=>s.status==='Connected').length, queue:(state.jobQueue||[]).length, maintenance:db.meta?.maintenance, uptime:process.uptime(), storage:{backend:sInfo.backend, volumeMounted:sInfo.volumeMounted, pgConnected:sInfo.pgConnected, dataRootDurable:sInfo.dataRootDurable, durable:sInfo.durable}}); });
 
     // ── Safety Fallbacks ──
     app.use((req, res) => res.status(404).json({ ok: false, error: "Route not found." }));

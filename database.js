@@ -26,7 +26,6 @@ function defaultDB() {
         banned: [],
         dailyStats: {},
         vouchers: {},
-        starsPayments: {},    // Telegram Stars ledger: chargeId -> payment record
         meta: { 
             version: 4, 
             maintenance: false, 
@@ -49,7 +48,6 @@ function repairDB(db) {
     if (!db.history) { db.history = {}; changed = true; }
     if (!db.banned) { db.banned = []; changed = true; }
     if (!db.vouchers) { db.vouchers = {}; changed = true; }
-    if (!db.starsPayments) { db.starsPayments = {}; changed = true; }
     if (!db.dailyStats) { db.dailyStats = {}; changed = true; }
     if (!db.meta) { db.meta = {}; changed = true; }
     if (db.meta.maintenance === undefined) { db.meta.maintenance = false; changed = true; }
@@ -216,7 +214,7 @@ function warnStorageIfEphemeral() {
     console.warn("");
     console.warn("Railway's filesystem is ephemeral. Restarts/redeploys currently destroy:");
     console.warn("users + PRO/VIP tiers, vouchers, history, WhatsApp node sessions,");
-    console.warn("force-join channels, job state, proxy file and backups — web AND bot.");
+    console.warn("proxies, job state, proxy file and backups.");
     console.warn("");
     console.warn("FIX — do one of these:");
     console.warn("  A) Attach Railway PostgreSQL to this project (recommended): Railway");
@@ -295,23 +293,6 @@ function closeSupport(uid) {
         saveDB(db); // sync flush
     }
     return true;
-}
-
-// ── Free Trial (one-time, per user) ─────────────────────────
-// Marks that the user has already consumed their single 1-day trial so
-// the cheap trial offer disappears from the Upgrade shop afterwards.
-function markTrialUsed(uid) {
-    const db = getDB(); uid = Number(uid);
-    if (!db.users[uid]) db.users[uid] = { id: uid, username: "User", name: "User", count: 0, banned: false, lang: "en", joinedAt: new Date().toISOString() };
-    db.users[uid].trialUsed = true;
-    db.users[uid].trialUsedAt = new Date().toISOString();
-    _cancelPendingSave();
-    saveDB(db); // sync flush so the offer disappears immediately
-    return true;
-}
-function hasUsedTrial(uid) {
-    const u = getDB().users[Number(uid)];
-    return !!(u && u.trialUsed);
 }
 
 // ── Webhook Management ──────────────────────────────────────
@@ -464,10 +445,6 @@ function ensureUserRow(uid) {
     return db.users[uid];
 }
 
-// ⭐ Stars plan activation with STACKING: if the user already has an active
-// expiry on the same tier, the purchased days are added on top of it instead of
-// resetting the clock. tier = "PRO" | "VIP". Returns the new expiry timestamp.
-// Self-contained on ONE db snapshot so all mutations land in the same save.
 function extendPlanStack(uid, tier, days) {
     const db = getDB(); uid = Number(uid);
     if (!db.users[uid]) {
@@ -495,35 +472,6 @@ function extendPlanStack(uid, tier, days) {
     }
     saveDB(db);
     return expiry;
-}
-
-// ⭐ Telegram Stars payment ledger (chargeId keyed — needed for refunds).
-function logStarsPayment(rec) {
-    const db = getDB(); if (!db.starsPayments) db.starsPayments = {};
-    const cid = rec && rec.chargeId;
-    if (!cid) return null;
-    db.starsPayments[cid] = { ...rec, chargeId: cid, at: rec.at || new Date().toISOString() };
-    saveDB(db);
-    return db.starsPayments[cid];
-}
-function getStarsPayment(chargeId) {
-    const db = getDB(); return (db.starsPayments || {})[chargeId] || null;
-}
-function listStarsPayments() {
-    const db = getDB();
-    return Object.values(db.starsPayments || {})
-        .sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
-}
-// Most-recent-first payments for one buyer (used by /refundstars <user_id>).
-function listStarsPaymentsByUid(uid) {
-    uid = Number(uid);
-    return listStarsPayments().filter(r => Number(r.uid) === uid);
-}
-function removeStarsPayment(chargeId) {
-    const db = getDB(); if (db.starsPayments && db.starsPayments[chargeId]) {
-        delete db.starsPayments[chargeId]; saveDB(db); return true;
-    }
-    return false;
 }
 
 function banUser(uid) { const db = getDB(); uid = Number(uid); if (db.users[uid]) db.users[uid].banned = true; if (!db.banned.includes(uid)) db.banned.push(uid); saveDB(db); }
@@ -581,8 +529,170 @@ function verifyWebPass(stored, input) {
 function generateWebPass(uid) {
     const db = getDB(); uid = Number(uid);
     const pass = crypto.randomBytes(4).toString("hex").toUpperCase();
-    if (db.users[uid]) { db.users[uid].web_pass = hashWebPass(pass); saveDB(db); }
+    if (db.users[uid]) {
+        db.users[uid].web_pass = hashWebPass(pass);
+        db.users[uid].passwordHash = "";
+        saveDB(db);
+    }
     return pass;
+}
+
+// ── Web-Only Password & Account Auth ────────────────────────
+function hashUserPassword(password) {
+    const salt = crypto.randomBytes(16).toString("hex");
+    const derived = crypto.scryptSync(String(password), salt, 32).toString("hex");
+    return `scrypt$${salt}$${derived}`;
+}
+
+function verifyUserPassword(user, inputPassword) {
+    if (!user || !inputPassword) return false;
+    const raw = String(inputPassword);
+    if (user.passwordHash && String(user.passwordHash).startsWith("scrypt$")) {
+        const [, salt, hash] = String(user.passwordHash).split("$");
+        if (!salt || !hash) return false;
+        try {
+            const candidate = crypto.scryptSync(raw, salt, 32);
+            return crypto.timingSafeEqual(Buffer.from(hash, "hex"), candidate);
+        } catch (_) {
+            return false;
+        }
+    }
+    if (user.web_pass) return verifyWebPass(user.web_pass, raw);
+    return false;
+}
+
+function findUserByLogin(identifier) {
+    const db = getDB();
+    const raw = String(identifier || "").trim();
+    if (!raw) return null;
+    if (/^\d+$/.test(raw) && db.users[Number(raw)]) {
+        return db.users[Number(raw)];
+    }
+    const lower = raw.toLowerCase();
+    for (const u of Object.values(db.users || {})) {
+        if (!u) continue;
+        if (u.username && String(u.username).toLowerCase() === lower) return u;
+        if (u.email && String(u.email).toLowerCase() === lower) return u;
+    }
+    return null;
+}
+
+function nextUserId(db) {
+    let maxId = 100000;
+    for (const k of Object.keys(db.users || {})) {
+        const n = Number(k);
+        if (Number.isFinite(n) && n > maxId) maxId = n;
+    }
+    return maxId + 1;
+}
+
+function registerWebUser({ username, password, name = "", email = "" }) {
+    const db = getDB();
+    const cleanUser = String(username || "").trim().replace(/^@/, "");
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    const cleanName = String(name || cleanUser).trim();
+
+    if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(cleanUser)) {
+        return { ok: false, error: "Username must be 3-32 characters (letters, numbers, _, ., -)." };
+    }
+    if (!password || String(password).length < 6) {
+        return { ok: false, error: "Password must be at least 6 characters." };
+    }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return { ok: false, error: "Invalid email address." };
+    }
+
+    for (const u of Object.values(db.users || {})) {
+        if (!u) continue;
+        if (u.username && u.username.toLowerCase() === cleanUser.toLowerCase()) {
+            return { ok: false, error: "Username is already taken." };
+        }
+        if (cleanEmail && u.email && u.email.toLowerCase() === cleanEmail) {
+            return { ok: false, error: "Email is already registered." };
+        }
+    }
+
+    const uid = nextUserId(db);
+    db.users[uid] = {
+        id: uid,
+        username: cleanUser,
+        email: cleanEmail || null,
+        name: cleanName || cleanUser,
+        count: 0,
+        banned: false,
+        web_pass: "",
+        passwordHash: hashUserPassword(password),
+        apiKey: null,
+        webhookUrl: null,
+        lang: "en",
+        proExpiry: null,
+        vipExpiry: null,
+        joinedAt: new Date().toISOString(),
+        lastSeen: new Date().toISOString(),
+    };
+    saveDB(db);
+    return { ok: true, user: db.users[uid] };
+}
+
+function changeUserPassword(uid, newPassword) {
+    const db = getDB();
+    uid = Number(uid);
+    if (!db.users[uid]) return false;
+    db.users[uid].passwordHash = hashUserPassword(newPassword);
+    db.users[uid].web_pass = "";
+    saveDB(db);
+    return true;
+}
+
+function ensureOwnerAccount({ ownerId, username = "admin", password = "", name = "Owner" }) {
+    const db = getDB();
+    const oid = Number(ownerId) || 1;
+    if (!Array.isArray(db.admins)) db.admins = [];
+    if (!db.admins.includes(oid)) db.admins.unshift(oid);
+
+    let generatedPassword = null;
+    if (!db.users[oid]) {
+        const initialPass = password && String(password).length >= 4
+            ? String(password)
+            : (generatedPassword = crypto.randomBytes(6).toString("base64url"));
+        db.users[oid] = {
+            id: oid,
+            username: username || "admin",
+            email: null,
+            name: name || "Owner",
+            count: 0,
+            banned: false,
+            web_pass: "",
+            passwordHash: hashUserPassword(initialPass),
+            apiKey: null,
+            webhookUrl: null,
+            lang: "en",
+            proExpiry: null,
+            vipExpiry: null,
+            joinedAt: new Date().toISOString(),
+            lastSeen: new Date().toISOString(),
+        };
+        saveDB(db);
+    } else if (password && String(password).length >= 4) {
+        db.users[oid].username = username || db.users[oid].username || "admin";
+        db.users[oid].passwordHash = hashUserPassword(String(password));
+        saveDB(db);
+    } else if (!db.users[oid].passwordHash && !db.users[oid].web_pass) {
+        generatedPassword = crypto.randomBytes(6).toString("base64url");
+        db.users[oid].passwordHash = hashUserPassword(generatedPassword);
+        if (!db.users[oid].username || db.users[oid].username === "NoUser") {
+            db.users[oid].username = username || "admin";
+        }
+        saveDB(db);
+    } else {
+        saveDB(db);
+    }
+
+    return {
+        ownerId: oid,
+        username: db.users[oid].username,
+        generatedPassword,
+    };
 }
 
 function setUserLang(uid, lang = "en") {
@@ -621,7 +731,6 @@ module.exports = {
     generateApiKey, getUidByApiKey, setWebhook, setUserLang, getUserLang,
     setMaintenance, saveSessionMeta, deleteSessionMeta, generateWebPass, verifyWebPass, getStats,
     ensureUserRow, extendPlanStack, revokePlanDays, openSupport, isSupportOpen, closeSupport,
-    markTrialUsed, hasUsedTrial,
-    logStarsPayment, getStarsPayment, listStarsPayments, listStarsPaymentsByUid, removeStarsPayment,
+    hashUserPassword, verifyUserPassword, findUserByLogin, registerWebUser, changeUserPassword, ensureOwnerAccount,
     initDB, syncDB, dbBackend, storageInfo, warnStorageIfEphemeral, restoreDatabase
 };

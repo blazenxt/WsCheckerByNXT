@@ -43,7 +43,7 @@ const state = {
     processingUsers: new Set(),
     lastResults: {},
     userState: {},
-    BOT_INFO: { first_name: "WS CHECKER", username: "WS_CHECKER_BOT" },
+    APP_INFO: { name: "WS CHECKER", mode: "web-only" },
 
     // 🔥 Live Node Health & Smart Load-Balancer Metrics 🔥
     nodeHealth: {},

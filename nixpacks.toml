@@ -11,8 +11,7 @@ NODE_ENV = "production"
 NIXPACKS_NODE_VERSION = "22"
 
 [phases.install]
-# Lockfile is committed — install the exact dependency tree.
-cmds = ["npm ci"]
+cmds = ["npm install"]
 
 [start]
 cmd = "npm start"

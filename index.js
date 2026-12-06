@@ -11,7 +11,7 @@ const fs = require("fs");
 
 const config = require("./config");
 const { initDB, syncDB, ensureOwnerAccount } = require("./database");
-const { loadSavedSessions } = require("./whatsapp");
+const { loadSavedSessions, notifyAdminsWA } = require("./whatsapp");
 const { startServer } = require("./web_server");
 const state = require("./state");
 
@@ -80,6 +80,7 @@ async function main() {
     try {
         console.log("⏳ [WhatsApp] Restoring saved nodes...");
         await loadSavedSessions();
+        notifyAdminsWA(`🚀 *${config.BRAND_NAME} ${config.BRAND_VER} Online*\nURL: ${config.DASHBOARD_URL}`).catch(() => {});
     } catch (err) {
         console.error("❌ [WhatsApp] Node restore failed:", err.message);
     }
@@ -99,6 +100,10 @@ async function main() {
             console.log("✅ [Shutdown] Database writes flushed.");
             await require("./pg_state").flushAll();
             console.log("✅ [Shutdown] WhatsApp session state flushed to Postgres.");
+            await Promise.race([
+                notifyAdminsWA(`🛑 *System Offline*\nSignal: \`${signal}\`\nDatabase backed up & flushed.`),
+                new Promise(r => setTimeout(r, 2500)),
+            ]).catch(() => {});
         } catch (err) {
             console.error("❌ [Shutdown] Error during shutdown:", err.message);
         }

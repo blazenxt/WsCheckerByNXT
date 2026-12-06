@@ -47,19 +47,27 @@ function decDoc(obj) {
 // whole session (creds + every signal key) in one JSONB row per session,
 // debounced, so a redeploy loses nothing and no session_* folder is needed.
 
-const reg = new Map(); // sessionId -> { doc:{creds,keys}, dirty, timer }
+const reg = new Map(); // sessionId -> { doc:{creds,keys}, dirty, timer, keyPrefix }
 
-async function makeWAAuth(sessionId) {
+function keyFor(sessionId, isSystem = false) {
+    return (isSystem ? "syswa:" : "wa:") + sessionId;
+}
+
+async function makeWAAuth(sessionId, isSystem = false) {
     if (!active()) return null;
+    const prefix = isSystem ? "syswa:" : "wa:";
     let e = reg.get(sessionId);
     if (!e) {
-        const row = await pgStore.kvGet("wa:" + sessionId);
+        const row = await pgStore.kvGet(prefix + sessionId);
         e = {
             doc: row ? decDoc(row) : { creds: initAuthCreds(), keys: {} },
             dirty: false,
             timer: null,
+            keyPrefix: prefix,
         };
         reg.set(sessionId, e);
+    } else {
+        e.keyPrefix = prefix;
     }
     if (!e.doc.creds) e.doc.creds = initAuthCreds();
     if (!e.doc.keys) e.doc.keys = {};
@@ -103,7 +111,7 @@ function scheduleFlush(sessionId, e, ms) {
         if (!e.dirty) return;
         e.dirty = false;
         const snap = encDoc(e.doc);
-        pgStore.kvSet("wa:" + sessionId, snap).catch(() => {});
+        pgStore.kvSet((e.keyPrefix || "wa:") + sessionId, snap).catch(() => {});
     }, ms);
 }
 
@@ -113,7 +121,7 @@ async function flushSession(sessionId) {
     if (!e || !e.dirty) return;
     if (e.timer) { clearTimeout(e.timer); e.timer = null; }
     e.dirty = false;
-    try { await pgStore.kvSet("wa:" + sessionId, encDoc(e.doc)); }
+    try { await pgStore.kvSet((e.keyPrefix || "wa:") + sessionId, encDoc(e.doc)); }
     catch (err) { console.error("❌ [PG] WA session flush failed:", sessionId, err.message); }
 }
 
@@ -123,11 +131,43 @@ async function listWASessions() {
     return rows.map(r => r.key.slice(3));
 }
 
+async function listSystemWASessions() {
+    if (!active()) return [];
+    const rows = await pgStore.kvList("syswa:");
+    return rows.map(r => r.key.slice(6));
+}
+
+async function migrateToSystemWA(sessionId) {
+    if (!active()) return false;
+    try {
+        const existingSys = await pgStore.kvGet("syswa:" + sessionId);
+        if (existingSys) return true;
+        const oldRow = await pgStore.kvGet("wa:" + sessionId);
+        if (!oldRow) return false;
+        await pgStore.kvSet("syswa:" + sessionId, oldRow);
+        await pgStore.kvDelete("wa:" + sessionId);
+        const e = reg.get(sessionId);
+        if (e) e.keyPrefix = "syswa:";
+        console.log(`🗄️ [PG] Migrated dedicated OTP/System WhatsApp ${sessionId} to separate syswa: store.`);
+        return true;
+    } catch (err) {
+        console.error("⚠️ [PG] System WA migration failed:", err.message);
+        return false;
+    }
+}
+
 async function dropWA(sessionId) {
     const e = reg.get(sessionId);
+    const prefix = e?.keyPrefix;
     if (e && e.timer) { clearTimeout(e.timer); e.timer = null; }
     reg.delete(sessionId);
-    if (active()) await pgStore.kvDelete("wa:" + sessionId);
+    if (active()) {
+        if (prefix) await pgStore.kvDelete(prefix + sessionId);
+        else {
+            await pgStore.kvDelete("wa:" + sessionId);
+            await pgStore.kvDelete("syswa:" + sessionId);
+        }
+    }
 }
 
 async function flushAllWA() {
@@ -136,7 +176,7 @@ async function flushAllWA() {
 
 // One-time migration: import a legacy session_<id> folder into Postgres.
 const FILE_CATEGORIES = ["app-state-sync-key", "app-state-sync-version", "sender-key", "session", "pre-key"];
-async function importSessionDir(sessionId, dir) {
+async function importSessionDir(sessionId, dir, isSystem = false) {
     if (!active()) return false;
     try {
         let creds = null;
@@ -159,7 +199,7 @@ async function importSessionDir(sessionId, dir) {
             keys[cat][id] = JSON.parse(raw, BufferJSON.reviver);
         }
         const doc = { creds: creds || initAuthCreds(), keys };
-        await pgStore.kvSet("wa:" + sessionId, encDoc(doc));
+        await pgStore.kvSet(keyFor(sessionId, isSystem), encDoc(doc));
         return true;
     } catch (err) {
         console.warn(`⚠️ [PG] Could not import session folder ${sessionId}: ${err.message}`);
@@ -266,6 +306,8 @@ module.exports = {
     makeWAAuth,
     flushSession,
     listWASessions,
+    listSystemWASessions,
+    migrateToSystemWA,
     dropWA,
     flushAll,
     importSessionDir,

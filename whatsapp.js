@@ -16,7 +16,7 @@ const pino   = require("pino");
 const fs     = require("fs");
 const path   = require("path");
 
-const { saveSessionMeta, deleteSessionMeta, getDB } = require("./database");
+const { saveSessionMeta, deleteSessionMeta, saveSystemWaMeta, deleteSystemWaMeta, getDB, saveDB } = require("./database");
 const config = require("./config");
 const state  = require("./state");
 const proxyManager = require("./proxy_manager");
@@ -91,14 +91,14 @@ function applySafetyGate(sock, sessionId) {
 }
 
 // ── Session directory generator ───────────────────────────────
-// Sessions hold WhatsApp credentials and MUST live on persistent storage
-// (Railway volume / DATA_DIR) so nodes survive redeploys.
-const SESSION_DIR = (id) => path.join(config.DATA_ROOT, `session_${id}`);
+const isSystemSessionType = (t) => String(t || "").toLowerCase() === "otp" || String(t || "").toLowerCase() === "system";
+const SESSION_DIR = (id, isSystem = false) => path.join(config.DATA_ROOT, `${isSystem ? "system_wa_" : "session_"}${id}`);
 
-// ── Notify Admins (Web Bell + Console) ────────────────────────
-function notifyAdmins(text, type = "info") {
+// ── Notify Admins (Web Bell + Console + WhatsApp) ─────────────
+function notifyAdmins(text, type = "info", sendWa = true) {
     console.log(`🔔 [WA Alert] ${text}`);
     if (state.pushNotification) state.pushNotification(text, type);
+    if (sendWa) notifyAdminsWA(text).catch(() => {});
 }
 
 // ── Start / Restore a WhatsApp session ────────────────────────
@@ -108,16 +108,14 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
         return;
     }
 
-    const sessDir = SESSION_DIR(sessionId);
+    const isSystem = isSystemSessionType(sessionType);
+    const sessDir = SESSION_DIR(sessionId, isSystem);
 
     try {
-        // PostgreSQL-backed auth (creds + signal keys in one JSONB row, no
-        // session folder needed) when Postgres is up; classic multi-file auth
-        // (session_<id>/ folder on DATA_ROOT) otherwise.
         const usePG = pgState.active();
         let authState, saveCreds;
         if (usePG) {
-            const pgAuth = await pgState.makeWAAuth(sessionId);
+            const pgAuth = await pgState.makeWAAuth(sessionId, isSystem);
             authState = pgAuth.state;
             saveCreds = pgAuth.saveCreds;
         } else {
@@ -165,6 +163,7 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
             status: "Connecting",
             owner: requesterInfo.id,
             type: sessionType,
+            isSystem,
             startedAt: Date.now(),
             proxyId: proxyInfo?.id || null,
             proxy: proxyInfo?.masked || null,
@@ -178,14 +177,16 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
 
             if (connection === "open") {
                 _clearReconnect(sessionId);
-                state.setSession(sessionId, { status: "Connected", connectedAt: Date.now(), proxyId: proxyInfo?.id || null, proxy: proxyInfo?.masked || null });
+                state.setSession(sessionId, { status: "Connected", isSystem, connectedAt: Date.now(), proxyId: proxyInfo?.id || null, proxy: proxyInfo?.masked || null });
                 if (proxyInfo?.url) proxyManager.markProxyResult(proxyInfo.url, true, Date.now() - (state.sessions[sessionId]?.startedAt || Date.now()));
-                saveSessionMeta(sessionId, requesterInfo.id, sessionType, { proxyId: proxyInfo?.id || null, proxy: proxyInfo?.masked || null, banFlag: false, bannedAt: null, lastError: null });
-                if (usePG) pgState.flushSession(sessionId).catch(() => {}); // pairing creds → Postgres now
-                console.log(`✅ [WA] Node Active [${sessionId}]`);
+                const metaExtra = { proxyId: proxyInfo?.id || null, proxy: proxyInfo?.masked || null, banFlag: false, bannedAt: null, lastError: null };
+                if (isSystem) saveSystemWaMeta(sessionId, requesterInfo.id, sessionType, metaExtra);
+                else saveSessionMeta(sessionId, requesterInfo.id, sessionType, metaExtra);
+                if (usePG) pgState.flushSession(sessionId).catch(() => {});
+                console.log(`✅ [WA] ${isSystem ? "System/OTP" : "Node"} Active [${sessionId}]`);
 
                 if (!silent) {
-                    notifyAdmins(`🟢 Node Online: ${sessionType.toUpperCase()} (${sessionId}) by ${requesterInfo.name}`, "success");
+                    notifyAdmins(`🟢 ${isSystem ? "System OTP Sender" : "Node"} Online: ${sessionType.toUpperCase()} (${sessionId}) by ${requesterInfo.name}`, "success");
                 }
             }
 
@@ -193,40 +194,41 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
                 const rawErr = lastDisconnect?.error;
                 const errMsg = String((rawErr && (rawErr.message || rawErr.data)) || "").toLowerCase();
                 const errCode = rawErr?.output?.statusCode;
-                // 403 forbidden = the number was blocked/banned by WhatsApp.
-                // A 401 with ban/restrict wording is the same. Never auto-loop
-                // a blocked number (that makes bans permanent) — quarantine it
-                // and tell the owner; creds are kept so the number can be
-                // re-added from "My Nodes" once unblocked.
                 const banned = errCode === DisconnectReason.forbidden
                     || (errCode === DisconnectReason.loggedOut && /ban|restrict|blocked/i.test(errMsg))
                     || (errCode === DisconnectReason.unavailableService && /ban|restrict|blocked/i.test(errMsg));
-                // 401 logged out / 500 bad session = creds are dead.
                 const deadCreds = !banned && (errCode === DisconnectReason.loggedOut || errCode === DisconnectReason.badSession);
 
                 if (proxyInfo?.url) proxyManager.markProxyResult(proxyInfo.url, false, 0, rawErr?.message || "connection closed");
                 state.removeSession(sessionId);
 
-                const ownerId = (getDB().sessionMeta && getDB().sessionMeta[sessionId] && getDB().sessionMeta[sessionId].owner) || requesterInfo.id;
+                const dbSnap = getDB();
+                const ownerId = (isSystem
+                    ? dbSnap.systemWaMeta?.[sessionId]?.owner
+                    : dbSnap.sessionMeta?.[sessionId]?.owner) || requesterInfo.id;
 
                 if (banned) {
                     _clearReconnect(sessionId);
                     try {
-                        saveSessionMeta(sessionId, ownerId, sessionType, { banFlag: true, bannedAt: new Date().toISOString(), lastError: String(rawErr?.message || "banned by WhatsApp").slice(0, 200) });
+                        const banExtra = { banFlag: true, bannedAt: new Date().toISOString(), lastError: String(rawErr?.message || "banned by WhatsApp").slice(0, 200) };
+                        if (isSystem) saveSystemWaMeta(sessionId, ownerId, sessionType, banExtra);
+                        else saveSessionMeta(sessionId, ownerId, sessionType, banExtra);
                     } catch (_) {}
-                    console.error(`🚫 [WA] Node ${sessionId} BLOCKED by WhatsApp (${errCode}) — auto-reconnect disabled. Remove & re-add it from Sessions after the block lifts.`);
+                    console.error(`🚫 [WA] ${isSystem ? "System/OTP" : "Node"} ${sessionId} BLOCKED by WhatsApp (${errCode}).`);
                     if (state.pushUserNotification) {
                         state.pushUserNotification(ownerId, `🚫 Node ${sessionId} was blocked by WhatsApp (${errCode}). Remove it from Sessions and re-add once unblocked.`, "error");
                     }
-                    notifyAdmins(`🚫 Node blocked by WhatsApp: ${sessionId} (${errCode})`, "error");
+                    notifyUserWA(ownerId, `🚫 *Node Blocked by WhatsApp*\n\nSession: \`${sessionId}\`\nCode: ${errCode}\nRemove it from Sessions before re-adding.`).catch(() => {});
+                    notifyAdmins(`🚫 Node blocked by WhatsApp: ${sessionId} (${errCode})`, "error", !isSystem);
                 } else if (deadCreds) {
                     _clearReconnect(sessionId);
                     _cleanupSession(sessionId);
-                    deleteSessionMeta(sessionId);
-                    if (usePG) pgState.dropWA(sessionId).catch(() => {}); // dead creds must not be restored next boot
+                    if (isSystem) deleteSystemWaMeta(sessionId);
+                    else deleteSessionMeta(sessionId);
+                    if (usePG) pgState.dropWA(sessionId).catch(() => {});
 
                     if (!silent) {
-                        notifyAdmins(`🔴 Node Dead (Logged Out ${errCode}): ${sessionId} cleaned up.`, "error");
+                        notifyAdmins(`🔴 ${isSystem ? "System OTP Sender" : "Node"} Dead (Logged Out ${errCode}): ${sessionId} cleaned up.`, "error", !isSystem);
                     }
                 } else {
                     // Transient network/server drop → reconnect with capped
@@ -318,38 +320,74 @@ async function deleteSession(sessionId) {
     if (pgState.active()) await pgState.dropWA(sessionId).catch(() => {});
     proxyManager.releaseProxy(sessionId);
     deleteSessionMeta(sessionId);
+    deleteSystemWaMeta(sessionId);
 }
 
 function _cleanupSession(sessionId) {
-    const dir = SESSION_DIR(sessionId);
-    if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+    for (const dir of [SESSION_DIR(sessionId, false), SESSION_DIR(sessionId, true)]) {
+        if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+    }
 }
 
-// ── Restore sessions ──────────────────────────────────────────
+// ── Restore sessions (System/OTP WhatsApp + Checking Nodes) ───
 async function loadSavedSessions() {
     const db = getDB();
+    let migratedMeta = false;
+    if (!db.systemWaMeta) { db.systemWaMeta = {}; migratedMeta = true; }
+
+    // One-time migration: move any existing otp/system nodes out of sessionMeta/wa:
+    // into separate systemWaMeta/syswa: storage without losing credentials.
+    for (const sid of Object.keys(db.sessionMeta || {})) {
+        const meta = db.sessionMeta[sid];
+        if (meta && isSystemSessionType(meta.type)) {
+            db.systemWaMeta[sid] = { ...meta, isSystem: true };
+            delete db.sessionMeta[sid];
+            migratedMeta = true;
+            if (pgState.active()) await pgState.migrateToSystemWA(sid).catch(() => {});
+        }
+    }
+    if (migratedMeta) saveDB(db);
+
     const restored = new Set();
     const stagger = async (sid, meta) => {
         if (restored.has(sid)) return;
         if (meta && meta.banFlag) {
-            restored.add(sid); // remember it, but never auto-restart a blocked number
-            console.warn(`🚫 [WA] Skipping blocked node ${sid} (banned by WhatsApp) — owner can Delete it from Sessions.`);
+            restored.add(sid);
+            console.warn(`🚫 [WA] Skipping blocked node ${sid} (banned by WhatsApp).`);
             return;
         }
         restored.add(sid);
         await startSession(sid, "Saved", { id: meta.owner, name: "System" }, meta.type || "public", true);
-        await new Promise(r => setTimeout(r, 1500)); // Stagger starts
+        await new Promise(r => setTimeout(r, 1500));
     };
 
     if (pgState.active()) {
-        // Postgres mode: every session row IS the session — no folders needed.
-        // Known ids come from sessionMeta (Postgres-backed DB doc) plus any
-        // wa:* rows that still exist.
+        // 1. Restore dedicated System/OTP WhatsApp sessions first (syswa:*)
+        const sysIds = new Set(Object.keys(db.systemWaMeta || {}));
+        const sysCredIds = new Set();
+        try { for (const sid of await pgState.listSystemWASessions()) { sysIds.add(sid); sysCredIds.add(sid); } } catch (_) {}
+        try {
+            const entries = fs.readdirSync(config.DATA_ROOT);
+            for (const entry of entries) {
+                if (!entry.startsWith("system_wa_") || sysCredIds.has(entry.slice(10))) continue;
+                const p = path.join(config.DATA_ROOT, entry);
+                if (fs.lstatSync(p).isDirectory() && await pgState.importSessionDir(entry.slice(10), p, true)) {
+                    sysIds.add(entry.slice(10)); sysCredIds.add(entry.slice(10));
+                }
+            }
+        } catch (_) {}
+        let sysCount = 0;
+        for (const sid of sysIds) {
+            if (!sysCredIds.has(sid)) continue;
+            const meta = db.systemWaMeta[sid] || { owner: config.OWNER_ID, type: "otp", isSystem: true };
+            await stagger(sid, meta);
+            sysCount++;
+        }
+
+        // 2. Restore checking nodes (wa:*)
         const ids = new Set(Object.keys(db.sessionMeta || {}));
         const credIds = new Set();
         try { for (const sid of await pgState.listWASessions()) { ids.add(sid); credIds.add(sid); } } catch (_) {}
-        // One-time migration: legacy session_* folders still on disk (volume /
-        // local dev) that have no PG row yet are imported into Postgres first.
         try {
             const rows = new Set(await pgState.listWASessions());
             const entries = fs.readdirSync(config.DATA_ROOT);
@@ -357,39 +395,48 @@ async function loadSavedSessions() {
                 if (!entry.startsWith("session_") || rows.has(entry.slice(8))) continue;
                 const p = path.join(config.DATA_ROOT, entry);
                 if (!fs.lstatSync(p).isDirectory()) continue;
-                if (await pgState.importSessionDir(entry.slice(8), p)) { ids.add(entry.slice(8)); credIds.add(entry.slice(8)); }
+                if (await pgState.importSessionDir(entry.slice(8), p, false)) { ids.add(entry.slice(8)); credIds.add(entry.slice(8)); }
             }
         } catch (_) {}
         let n = 0, skipped = 0;
         for (const sid of ids) {
-            if (!credIds.has(sid)) { skipped++; continue; } // no credentials stored — cannot restore
+            if (!credIds.has(sid)) { skipped++; continue; }
             const meta = db.sessionMeta[sid] || { owner: config.OWNER_ID, type: "public" };
             await stagger(sid, meta);
             n++;
         }
         if (skipped > 0) {
-            console.warn(`⚠️ [WA] ${skipped} saved node(s) have no stored credentials. Re-add them once via Sessions → Connect Node.`);
+            console.warn(`⚠️ [WA] ${skipped} saved node(s) have no stored credentials. Re-add them once via Sessions.`);
         }
-        console.log(`✅ [WA] Restored ${n} auto-saved nodes (Postgres).`);
+        console.log(`✅ [WA] Restored ${sysCount} system/OTP node(s) and ${n} checking node(s) (Postgres).`);
         return;
     }
 
-    // File mode (no DATABASE_URL): legacy behaviour — read session folders.
+    // File mode
     let entries = [];
     try { entries = fs.readdirSync(config.DATA_ROOT); } catch (e) { console.error(`⚠️ [WA] Cannot read data dir: ${e.message}`); }
     for (const entry of entries) {
-        if (!entry.startsWith("session_") || !fs.lstatSync(path.join(config.DATA_ROOT, entry)).isDirectory()) continue;
-        const sid = entry.replace("session_", "");
-        const meta = db.sessionMeta[sid] || { owner: config.OWNER_ID, type: "public" };
-        await stagger(sid, meta);
+        const full = path.join(config.DATA_ROOT, entry);
+        if (!fs.lstatSync(full).isDirectory()) continue;
+        if (entry.startsWith("system_wa_")) {
+            const sid = entry.replace("system_wa_", "");
+            const meta = db.systemWaMeta?.[sid] || { owner: config.OWNER_ID, type: "otp", isSystem: true };
+            await stagger(sid, meta);
+        } else if (entry.startsWith("session_")) {
+            const sid = entry.replace("session_", "");
+            const meta = db.sessionMeta?.[sid] || { owner: config.OWNER_ID, type: "public" };
+            await stagger(sid, meta);
+        }
     }
     console.log(`✅ [WA] Restored auto-saved nodes.`);
 }
 
-// 🔥 NEW: ANTI-BAN WARMUP (Nodes chat with each other to build trust) 🔥
+// 🔥 ANTI-BAN WARMUP (Excludes System/OTP sender nodes) 🔥
 async function warmupNodes() {
-    const socks = state.getConnectedSocks();
-    if(socks.length < 2) return { ok: false, msg: "Need at least 2 connected nodes to run warmup." };
+    const socks = Object.values(state.sessions)
+        .filter(s => s.status === "Connected" && !isSystemSessionType(s.type))
+        .map(s => s.sock);
+    if (socks.length < 2) return { ok: false, msg: "Need at least 2 connected checking nodes to run warmup." };
     
     let sent = 0;
     for(let i = 0; i < socks.length; i++) {
@@ -417,41 +464,42 @@ async function warmupNodes() {
 function listUserSessions(uid) {
     uid = Number(uid);
     const db = getDB();
-    const metaMap = db.sessionMeta || {};
+    const combined = { ...(db.sessionMeta || {}), ...(db.systemWaMeta || {}) };
     const rows = [];
-    for (const sid of Object.keys(metaMap)) {
-        if (Number(metaMap[sid].owner) !== uid) continue;
-        const meta = metaMap[sid];
+    for (const sid of Object.keys(combined)) {
+        if (Number(combined[sid].owner) !== uid) continue;
+        const meta = combined[sid];
         const live = state.sessions[sid];
         rows.push({
             sid,
             type: meta.type || live?.type || "private",
+            isSystem: !!(meta.isSystem || isSystemSessionType(meta.type)),
             status: live?.status || (meta.banFlag ? "Blocked" : "Offline"),
             banFlag: !!meta.banFlag,
             connectedAt: meta.connectedAt || null,
             lastError: meta.lastError || null,
         });
     }
-    // Sessions live in memory but not yet flushed to meta (edge case).
     for (const sid of Object.keys(state.sessions)) {
         const s = state.sessions[sid];
         if (Number(s.owner) !== uid || rows.some(r => r.sid === sid)) continue;
-        rows.push({ sid, type: s.type || "private", status: s.status, banFlag: false, connectedAt: null, lastError: null });
+        rows.push({ sid, type: s.type || "private", isSystem: !!s.isSystem, status: s.status, banFlag: false, connectedAt: null, lastError: null });
     }
     return rows.sort((a, b) => String(b.connectedAt || "").localeCompare(String(a.connectedAt || "")));
 }
 
 function listAllSessions() {
     const db = getDB();
-    const metaMap = db.sessionMeta || {};
+    const combined = { ...(db.sessionMeta || {}), ...(db.systemWaMeta || {}) };
     const rows = [];
-    for (const sid of Object.keys(metaMap)) {
-        const meta = metaMap[sid];
+    for (const sid of Object.keys(combined)) {
+        const meta = combined[sid];
         const live = state.sessions[sid];
         rows.push({
             sid,
             owner: Number(meta.owner),
             type: meta.type || live?.type || "private",
+            isSystem: !!(meta.isSystem || isSystemSessionType(meta.type)),
             status: live?.status || (meta.banFlag ? "Blocked" : "Offline"),
             banFlag: !!meta.banFlag,
             connectedAt: meta.connectedAt || null,
@@ -461,9 +509,116 @@ function listAllSessions() {
     for (const sid of Object.keys(state.sessions)) {
         const s = state.sessions[sid];
         if (rows.some(r => r.sid === sid)) continue;
-        rows.push({ sid, owner: Number(s.owner), type: s.type || "private", status: s.status, banFlag: false, connectedAt: null, lastError: null });
+        rows.push({ sid, owner: Number(s.owner), type: s.type || "private", isSystem: !!s.isSystem, status: s.status, banFlag: false, connectedAt: null, lastError: null });
     }
     return rows.sort((a, b) => String(b.connectedAt || "").localeCompare(String(a.connectedAt || "")));
+}
+
+// ── System WhatsApp Messaging & Notifications (Telegram replacement) ──
+function getSystemSock() {
+    const db = getDB();
+    const otpSocks = state.sortSocksByHealth(state.getOtpSocks ? state.getOtpSocks() : []);
+    const admSocks = state.sortSocksByHealth(state.getAdminSocks ? state.getAdminSocks(db.admins || []) : []);
+    const pubSocks = state.sortSocksByHealth(state.getPublicSocks());
+    return otpSocks[0] || admSocks[0] || pubSocks[0] || null;
+}
+
+function resolveTargetPhone(phoneOrUid) {
+    const raw = String(phoneOrUid || "").trim();
+    if (!raw) return null;
+    const db = getDB();
+    // Numeric uid match in db.users
+    if (/^\d+$/.test(raw) && db.users && db.users[Number(raw)]) {
+        const p = db.users[Number(raw)].phone;
+        return p ? String(p).replace(/[^0-9]/g, "") : null;
+    }
+    const clean = raw.replace(/[^0-9]/g, "");
+    return clean.length >= 7 && clean.length <= 15 ? clean : null;
+}
+
+async function resolveWhatsAppJid(sock, cleanPhone) {
+    const [waRes] = await Promise.race([
+        sock.onWhatsApp(cleanPhone),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("WhatsApp lookup timed out.")), 12000)),
+    ]);
+    if (!waRes?.exists || !waRes?.jid) {
+        throw new Error("This number is not registered on WhatsApp.");
+    }
+    return waRes.jid;
+}
+
+async function sendWhatsAppMessage(phoneOrUid, text) {
+    const cleanPhone = resolveTargetPhone(phoneOrUid);
+    if (!cleanPhone) return { ok: false, reason: "no_phone" };
+    const sock = getSystemSock();
+    if (!sock) return { ok: false, reason: "no_system_node" };
+    try {
+        const jid = await resolveWhatsAppJid(sock, cleanPhone);
+        await Promise.race([
+            sock.sendMessage(jid, { text: String(text) }),
+            new Promise((_, rej) => setTimeout(() => rej(new Error("Send timed out")), 15000)),
+        ]);
+        return { ok: true, jid };
+    } catch (err) {
+        console.warn(`⚠️ [System WA] Message to +${cleanPhone} failed: ${err.message}`);
+        return { ok: false, reason: err.message };
+    }
+}
+
+async function sendWhatsAppDocument(phoneOrUid, buffer, fileName, mimetype = "text/plain", caption = "") {
+    const cleanPhone = resolveTargetPhone(phoneOrUid);
+    if (!cleanPhone) return { ok: false, reason: "no_phone" };
+    const sock = getSystemSock();
+    if (!sock) return { ok: false, reason: "no_system_node" };
+    try {
+        const jid = await resolveWhatsAppJid(sock, cleanPhone);
+        await Promise.race([
+            sock.sendMessage(jid, { document: buffer, fileName, mimetype, caption }),
+            new Promise((_, rej) => setTimeout(() => rej(new Error("Document send timed out")), 20000)),
+        ]);
+        return { ok: true, jid };
+    } catch (err) {
+        console.warn(`⚠️ [System WA] Document to +${cleanPhone} failed: ${err.message}`);
+        return { ok: false, reason: err.message };
+    }
+}
+
+async function notifyUserWA(uid, text) {
+    return sendWhatsAppMessage(Number(uid), text);
+}
+
+async function notifyAdminsWA(text) {
+    const db = getDB();
+    const phones = new Set();
+    if (config.OWNER_PHONE) phones.add(String(config.OWNER_PHONE).replace(/[^0-9]/g, ""));
+    for (const aid of (db.admins || [])) {
+        const p = db.users?.[aid]?.phone;
+        if (p) phones.add(String(p).replace(/[^0-9]/g, ""));
+    }
+    const results = [];
+    for (const p of phones) {
+        if (!p || p.length < 7) continue;
+        results.push(await sendWhatsAppMessage(p, text));
+    }
+    return results;
+}
+
+async function notifyAllUsersWA(text) {
+    const db = getDB();
+    const phones = new Set();
+    for (const u of Object.values(db.users || {})) {
+        if (u && !u.banned && u.phone) {
+            const p = String(u.phone).replace(/[^0-9]/g, "");
+            if (p.length >= 7) phones.add(p);
+        }
+    }
+    let sent = 0;
+    for (const p of phones) {
+        const r = await sendWhatsAppMessage(p, text);
+        if (r.ok) sent++;
+        await new Promise(r => setTimeout(r, 900));
+    }
+    return sent;
 }
 
 // ── Send WhatsApp Login OTP ──────────────────────────────────
@@ -472,24 +627,14 @@ async function sendWhatsAppOTP(phone, otp) {
     if (cleanPhone.length < 7 || cleanPhone.length > 15) {
         throw new Error("Invalid phone number. Include country code (7-15 digits).");
     }
-    const db = getDB();
-    const otpSocks = state.sortSocksByHealth(state.getOtpSocks ? state.getOtpSocks() : []);
-    const admSocks = state.sortSocksByHealth(state.getAdminSocks ? state.getAdminSocks(db.admins || []) : []);
-    const pubSocks = state.sortSocksByHealth(state.getPublicSocks());
-    const sock = otpSocks[0] || admSocks[0] || pubSocks[0];
+    const sock = getSystemSock();
     if (!sock) {
         const err = new Error("No active WhatsApp sender node is connected right now. Connect a node in Sessions (via Admin Login) first.");
         err.code = "NO_NODE";
         throw err;
     }
 
-    const [waRes] = await Promise.race([
-        sock.onWhatsApp(cleanPhone),
-        new Promise((_, rej) => setTimeout(() => rej(new Error("WhatsApp lookup timed out. Try again.")), 12000)),
-    ]);
-    if (!waRes?.exists || !waRes?.jid) {
-        throw new Error("This number is not registered on WhatsApp.");
-    }
+    const jid = await resolveWhatsAppJid(sock, cleanPhone);
 
     const msg =
         `🔐 *${config.BRAND_NAME} Login Code*\n\n` +
@@ -498,11 +643,11 @@ async function sendWhatsAppOTP(phone, otp) {
         `Do not share this code with anyone.`;
 
     await Promise.race([
-        sock.sendMessage(waRes.jid, { text: msg }),
+        sock.sendMessage(jid, { text: msg }),
         new Promise((_, rej) => setTimeout(() => rej(new Error("WhatsApp send timed out. Try again.")), 15000)),
     ]);
     console.log(`📲 [WA OTP] Sent login code to +${cleanPhone}`);
-    return { ok: true, jid: waRes.jid };
+    return { ok: true, jid };
 }
 
 module.exports = {
@@ -514,4 +659,9 @@ module.exports = {
     listAllSessions,
     warmupNodes,
     sendWhatsAppOTP,
+    sendWhatsAppMessage,
+    sendWhatsAppDocument,
+    notifyUserWA,
+    notifyAdminsWA,
+    notifyAllUsersWA,
 };

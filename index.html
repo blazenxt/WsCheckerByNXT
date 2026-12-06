@@ -1145,6 +1145,14 @@ h3 .ic{ vertical-align:-0.16em; }
             <button class="btn btn-danger" style="flex:1; min-width:140px;" onclick="cmdReset()" data-i18n="reset_engine" data-ic="reload"> RESET ENGINE</button>
         </div>
         <div style="border-top:1px solid var(--border); padding-top:20px; margin-bottom:20px;">
+            <b style="font-family:'Space Mono'; font-size:13px; color:var(--accent2);">WHATSAPP NUMBER (ALERTS &amp; OTP)</b>
+            <p style="font-size:11px; color:var(--text2); margin:6px 0 10px; font-family:'Space Mono';">Receive scan reports, result files &amp; admin/support alerts on WhatsApp.</p>
+            <div style="display:flex; gap:10px;">
+                <input type="tel" id="phone-input" class="input-txt" placeholder="e.g. 919876543210" style="margin:0;">
+                <button class="btn btn-primary" style="margin:0; width:130px;" onclick="savePhone()">SAVE</button>
+            </div>
+        </div>
+        <div style="border-top:1px solid var(--border); padding-top:20px; margin-bottom:20px;">
             <b style="font-family:'Space Mono'; font-size:13px; color:var(--accent-gold);">REDEEM VOUCHER CODE</b>
             <div style="display:flex; gap:10px; margin-top:10px;">
                 <input type="text" id="voucher-code-input" class="input-txt" placeholder="Enter voucher code (e.g. BLAZEPRO-...)" style="margin:0;">
@@ -1874,6 +1882,7 @@ function applyAuthSuccess(d, uid){
   setTxt('api-key-box',d.user.apiKey||'No API Key. Click Generate.');
   setTxt('prof-expiry',d.user.vipExpiry?"VIP Expiry: "+new Date(d.user.vipExpiry).toLocaleDateString():(d.user.proExpiry?"PRO Expiry: "+new Date(d.user.proExpiry).toLocaleDateString():"Expiry: Lifetime"));
   if(d.user.webhookUrl) setVal('webhook-input', d.user.webhookUrl);
+  if(d.user.phone) setVal('phone-input', d.user.phone);
   setDisplay('btn-notif','block'); setInterval(pollNotifs,5000); if(d.isAdmin){ setDisplay('nav-admin-head','block'); setDisplay('nav-admin','block'); setDisplay('nav-support','block'); setDisplay('nav-audit','block'); setDisplay('nav-vouchers','block'); setDisplay('nav-proxies','block'); setDisplay('pt-otp','inline-flex'); if(d.isOwner) setDisplay('nav-branding','block'); setDisplay('nav-security','block'); } if(d.isOwner) setDisplay('owner-mode-card','block');
   hidePublicPanels(); setDisplay('main-nav','flex'); setDisplay('btn-menu','block'); setDisplay('app-container','block'); setDisplay('global-status','flex'); setDisplay('logout-btn','block'); setDisplay('live-clock','block');
   switchTab(safeInitialTab(), null, false);
@@ -1977,6 +1986,7 @@ async function hydrateSession(){
     setTxt('api-key-box',d.user.apiKey||'No API Key. Click Generate.');
     setTxt('prof-expiry',d.user.vipExpiry?"VIP Expiry: "+new Date(d.user.vipExpiry).toLocaleDateString():(d.user.proExpiry?"PRO Expiry: "+new Date(d.user.proExpiry).toLocaleDateString():"Expiry: Lifetime"));
     if(d.user.webhookUrl) setVal('webhook-input', d.user.webhookUrl);
+  if(d.user.phone) setVal('phone-input', d.user.phone);
     setDisplay('btn-notif','block'); setInterval(pollNotifs,5000); if(d.isAdmin){ setDisplay('nav-admin-head','block'); setDisplay('nav-admin','block'); setDisplay('nav-support','block'); setDisplay('nav-audit','block'); setDisplay('nav-vouchers','block'); setDisplay('nav-proxies','block'); setDisplay('pt-otp','inline-flex'); if(d.isOwner) setDisplay('nav-branding','block'); setDisplay('nav-security','block'); } if(d.isOwner) setDisplay('owner-mode-card','block');
     hidePublicPanels(); setDisplay('main-nav','flex'); setDisplay('btn-menu','block'); setDisplay('app-container','block'); setDisplay('global-status','flex'); setDisplay('logout-btn','block'); setDisplay('live-clock','block');
     switchTab(safeInitialTab(), null, false); fetchSysStatus(); if(prefs.refresh && !liveStatusPoll) liveStatusPoll=setInterval(fetchSysStatus,10000);
@@ -2362,6 +2372,16 @@ async function sendUserSupport(){
     setVal('support-user-input','');
     loadUserSupport();
     toast('Sent to Support','success');
+  }catch(e){ toast(e.message,'error'); }
+}
+async function savePhone(){
+  const phone=getVal('phone-input').replace(/[^0-9]/g,'');
+  try{
+    const r=await apiFetch('/api/user/set-phone',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone})});
+    const d=await r.json();
+    if(!d.ok) throw new Error(d.error||'Failed');
+    toast(d.phone?`WhatsApp linked: +${d.phone}`:'WhatsApp number cleared','success');
+    if(userInfo?.user){ userInfo.user.phone=d.phone; setTxt('prof-id',(d.phone?('+'+d.phone):('@'+(userInfo.user.username||'user')))+' · ID: '+USER_ID); }
   }catch(e){ toast(e.message,'error'); }
 }
 async function cmdReset(){ try{await apiFetch('/api/reset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({uid:USER_ID})});}catch(e){} toast('Engine Reset','success'); }

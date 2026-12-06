@@ -22,6 +22,7 @@ function defaultDB() {
         vips: [],        // NEW: VIP / Reseller users
         users: {},
         sessionMeta: {},
+        systemWaMeta: {},
         history: {},
         banned: [],
         dailyStats: {},
@@ -45,6 +46,7 @@ function repairDB(db) {
     if (!db.vips) { db.vips = []; changed = true; }
     if (!db.users) { db.users = {}; changed = true; }
     if (!db.sessionMeta) { db.sessionMeta = {}; changed = true; }
+    if (!db.systemWaMeta) { db.systemWaMeta = {}; changed = true; }
     if (!db.history) { db.history = {}; changed = true; }
     if (!db.banned) { db.banned = []; changed = true; }
     if (!db.vouchers) { db.vouchers = {}; changed = true; }
@@ -485,6 +487,29 @@ function saveSessionMeta(sid, o, t, extra = {}) {
 }
 function deleteSessionMeta(sid) { const db = getDB(); delete db.sessionMeta[sid]; saveDB(db); }
 
+function saveSystemWaMeta(sid, o, t = "otp", extra = {}) {
+    const db = getDB();
+    if (!db.systemWaMeta) db.systemWaMeta = {};
+    const previous = db.systemWaMeta[sid] || {};
+    db.systemWaMeta[sid] = { ...previous, owner: o, type: t, isSystem: true, connectedAt: previous.connectedAt || new Date().toISOString(), ...extra };
+    saveDB(db);
+}
+function deleteSystemWaMeta(sid) {
+    const db = getDB();
+    if (db.systemWaMeta && db.systemWaMeta[sid]) {
+        delete db.systemWaMeta[sid];
+        saveDB(db);
+    }
+}
+function setUserPhone(uid, phone) {
+    const db = getDB(); uid = Number(uid);
+    const cleanPhone = String(phone || "").replace(/[^0-9]/g, "");
+    if (!db.users[uid]) return false;
+    db.users[uid].phone = cleanPhone || null;
+    saveDB(db);
+    return true;
+}
+
 function generateApiKey(uid, expiresInDays = null) {
     const db = getDB(); uid = Number(uid); if (!db.users[uid]) return null;
     const key = "B3AST-" + crypto.randomBytes(24).toString("base64url").toUpperCase();
@@ -789,7 +814,7 @@ module.exports = {
     addAdmin, removeAdmin, addSubscriber, removeSubscriber, addVIP, removeVIP, 
     banUser, unbanUser, createVoucher, redeemVoucher, 
     generateApiKey, getUidByApiKey, setWebhook, setUserLang, getUserLang,
-    setMaintenance, saveSessionMeta, deleteSessionMeta, generateWebPass, verifyWebPass, getStats,
+    setMaintenance, saveSessionMeta, deleteSessionMeta, saveSystemWaMeta, deleteSystemWaMeta, setUserPhone, generateWebPass, verifyWebPass, getStats,
     ensureUserRow, extendPlanStack, revokePlanDays, openSupport, isSupportOpen, closeSupport,
     hashUserPassword, verifyUserPassword, findUserByLogin, findUserByPhone, registerOrLoginPhoneUser, registerWebUser, changeUserPassword, ensureOwnerAccount,
     initDB, syncDB, dbBackend, storageInfo, warnStorageIfEphemeral, restoreDatabase

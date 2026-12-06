@@ -8,7 +8,8 @@
 const fs = require("fs");
 const path = require("path");
 const { appendHistory, getDB } = require("./database");
-const { chunkArray } = require("./utils");
+const { chunkArray, buildResultText, buildResultCSV, fmtDuration } = require("./utils");
+const { notifyUserWA, sendWhatsAppDocument } = require("./whatsapp");
 const config = require("./config");
 const state = require("./state");
 
@@ -68,6 +69,7 @@ async function runHumanChecker(uid, numbers, activeSocks) {
         const errTxt = `Anti-Ban Shield: Connect at least ${requiredNodes} active WhatsApp node(s) for ${total} numbers (1 node = ${MAX_PER_NODE} max, active: ${nodeCount}).`;
         if (state.pushUserNotification) state.pushUserNotification(uid, errTxt, "error");
         if (state.pushNotification) state.pushNotification(errTxt, "error");
+        notifyUserWA(uid, `🛑 *Anti-Ban Shield*\n\n${errTxt}`).catch(() => {});
         state.updateWebState(uid, { status: "Cancelled", error: errTxt });
         state.removeProcessing(uid);
         return;
@@ -171,6 +173,29 @@ async function runHumanChecker(uid, numbers, activeSocks) {
             if (state.pushUserNotification) {
                 state.pushUserNotification(uid, `✅ Job completed: ${reg.length} found, ${unreg.length} unregistered, ${failed.length} failed`, "success");
             }
+
+            // Send scan summary + result files to user's WhatsApp (if linked)
+            (async () => {
+                try {
+                    const summary =
+                        `✅ *Scan Complete!*\n\n` +
+                        `📊 *Total:* ${total}\n` +
+                        `✅ *Registered:* ${reg.length}\n` +
+                        `❌ *Unregistered:* ${unreg.length}\n` +
+                        `⚠️ *Failed:* ${failed.length}\n` +
+                        `💼 *Business:* ${bizCount}\n` +
+                        `⏱️ *Duration:* ${fmtDuration(finalDuration)}\n` +
+                        `🌐 ${config.DASHBOARD_URL}/checker`;
+                    const r = await notifyUserWA(uid, summary);
+                    if (r && r.ok) {
+                        const stamp = Date.now();
+                        const txtBuf = Buffer.from(buildResultText(reg, unreg, { total, duration: finalDuration, failed }), "utf-8");
+                        const csvBuf = Buffer.from("\ufeff" + buildResultCSV(reg, unreg, failed), "utf-8");
+                        await sendWhatsAppDocument(uid, txtBuf, `WSCheck_${uid}_${stamp}.txt`, "text/plain", `📄 TXT Result | ✅ ${reg.length} | ❌ ${unreg.length}`);
+                        await sendWhatsAppDocument(uid, csvBuf, `WSCheck_${uid}_${stamp}.csv`, "text/csv", `📊 CSV Result | Duration: ${fmtDuration(finalDuration)}`);
+                    }
+                } catch (_) {}
+            })();
 
             if (dynConfig.ENABLE_WEBHOOKS) {
                 const db = getDB();

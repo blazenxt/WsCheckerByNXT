@@ -19,10 +19,10 @@ const {
     banUser, unbanUser, addAdmin, removeAdmin, 
     getStats, generateApiKey, getUidByApiKey, 
     setMaintenance, createVoucher, redeemVoucher, storageInfo, restoreDatabase,
-    findUserByLogin, findUserByPhone, registerOrLoginPhoneUser, verifyUserPassword, registerWebUser, changeUserPassword
+    findUserByLogin, findUserByPhone, registerOrLoginPhoneUser, verifyUserPassword, registerWebUser, changeUserPassword, setUserPhone
 } = require("./database");
 
-const { warmupNodes, deleteSession, startSession, requestPairingCode, listUserSessions, listAllSessions, sendWhatsAppOTP } = require("./whatsapp");
+const { warmupNodes, deleteSession, startSession, requestPairingCode, listUserSessions, listAllSessions, sendWhatsAppOTP, notifyUserWA, notifyAdminsWA, notifyAllUsersWA } = require("./whatsapp");
 const { runHumanChecker } = require("./checker");
 const state = require("./state");
 const proxyManager = require("./proxy_manager");
@@ -709,6 +709,16 @@ function startServer() {
         res.json({ ok: true });
     });
 
+    app.post("/api/user/set-phone", requireAuth, (req, res) => {
+        const cleanPhone = String(req.body?.phone || "").replace(/[^0-9]/g, "");
+        if (cleanPhone && (cleanPhone.length < 7 || cleanPhone.length > 15)) {
+            return res.status(400).json({ ok: false, error: "Invalid phone number (7-15 digits with country code)." });
+        }
+        setUserPhone(req.user.uid, cleanPhone);
+        audit(req.user.uid, "phone_update", req.user.uid, { phone: cleanPhone || null });
+        res.json({ ok: true, phone: cleanPhone || null });
+    });
+
     app.post("/api/user/redeem-voucher", requireAuth, (req, res) => {
         const code = String(req.body?.code || "").trim().toUpperCase();
         if (!code) return res.status(400).json({ ok: false, error: "Voucher code is required." });
@@ -716,6 +726,7 @@ function startServer() {
         if (!result) return res.status(400).json({ ok: false, error: "Invalid, expired, or already used voucher code." });
         audit(req.user.uid, "voucher_redeem", code, result);
         if (state.pushUserNotification) state.pushUserNotification(req.user.uid, `🎁 Activated ${result.type} for ${result.days} day(s)!`, "success");
+        notifyUserWA(req.user.uid, `🎁 *Voucher Activated!*\n\nTier: *${result.type}*\nDuration: *${result.days} day(s)*`).catch(() => {});
         res.json({ ok: true, ...result });
     });
 
@@ -736,6 +747,7 @@ function startServer() {
             ts: new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }),
         });
         state.pushNotification(`💬 Support msg from ${u.name || u.username || uid}`, "info");
+        notifyAdminsWA(`💬 *Support Message*\nFrom: ${u.name || u.username || uid} (ID: \`${uid}\`)\n\n${text}`).catch(() => {});
         res.json({ ok: true, history: state.chats[uid] });
     });
 
@@ -956,8 +968,10 @@ function startServer() {
         const uid = req.user.uid;
         const db = getDB();
         const u = db.users[uid]?.name || db.users[uid]?.username || uid;
+        const ph = db.users[uid]?.phone ? ` (+${db.users[uid].phone})` : "";
         state.pushNotification(`💎 PRO Upgrade Requested by ${u} (ID: ${uid})`, 'gold');
         if (state.pushUserNotification) state.pushUserNotification(uid, "💎 Upgrade request sent to admins.", "info");
+        notifyAdminsWA(`💎 *UPGRADE REQUEST*\n👤 User: ${u}${ph}\n🆔 ID: \`${uid}\``).catch(() => {});
         res.json({ ok: true }); 
     });
 
@@ -1026,6 +1040,7 @@ function startServer() {
         if (!state.chats[targetUid]) state.chats[targetUid] = [];
         state.chats[targetUid].push({ sender: 'admin', text, ts: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) });
         if (state.pushUserNotification) state.pushUserNotification(targetUid, `💬 Support Reply: ${String(text).slice(0, 80)}`, "info");
+        notifyUserWA(targetUid, `👨‍💻 *Admin Support Reply:*\n\n${text}`).catch(() => {});
         res.json({ ok: true });
     });
 
@@ -1040,6 +1055,7 @@ function startServer() {
         const maintOn = req.body.state; 
         setMaintenance(maintOn);
         state.pushNotification(`🚧 Maintenance Mode: ${maintOn ? 'ON' : 'OFF'}`, 'gold');
+        notifyAdminsWA(`🚧 *Maintenance Mode:* ${maintOn ? "ON" : "OFF"}`).catch(() => {});
         res.json({ ok: true, maintenance: maintOn });
     });
 
@@ -1073,14 +1089,18 @@ function startServer() {
         const tUid = Number(targetUid);
         
         // V4 Dynamic Actions
-        if (action === 'add_sub') addSubscriber(tUid, days || 30);
-        else if (action === 'add_vip') addVIP(tUid, days || 30);
-        else {
+        if (action === 'add_sub') {
+            addSubscriber(tUid, days || 30);
+            notifyUserWA(tUid, `✨ *PRO TIER ACTIVATED!*\nYour account has been upgraded for *${days || 30} day(s)*.`).catch(() => {});
+        } else if (action === 'add_vip') {
+            addVIP(tUid, days || 30);
+            notifyUserWA(tUid, `🔥 *VIP TIER UNLOCKED!*\nYour account is now VIP for *${days || 30} day(s)*.`).catch(() => {});
+        } else {
             const a = { 
-                rem_sub: () => removeSubscriber(tUid), 
-                rem_vip: () => removeVIP(tUid),
-                ban:     () => banUser(tUid), 
-                unban:   () => unbanUser(tUid), 
+                rem_sub: () => { removeSubscriber(tUid); notifyUserWA(tUid, "⚠️ Your PRO tier has expired or been removed.").catch(() => {}); }, 
+                rem_vip: () => { removeVIP(tUid); notifyUserWA(tUid, "⚠️ Your VIP tier has expired or been removed.").catch(() => {}); },
+                ban:     () => { banUser(tUid); notifyUserWA(tUid, "🚫 Your account has been suspended.").catch(() => {}); }, 
+                unban:   () => { unbanUser(tUid); notifyUserWA(tUid, "✅ Your account suspension has been lifted.").catch(() => {}); }, 
                 add_adm: () => addAdmin(tUid), 
                 rem_adm: () => removeAdmin(tUid) 
             }[action];
@@ -1101,6 +1121,7 @@ function startServer() {
                 sent++;
             }
         }
+        notifyAllUsersWA(`📢 *ANNOUNCEMENT*\n\n${text}\n\n⚡ _${config.BRAND_NAME}_`).catch(() => {});
         audit(req.user.uid, "broadcast", "all", { sent });
         res.json({ ok: true, sent });
     });

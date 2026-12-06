@@ -25,11 +25,24 @@ const pgState = require("./pg_state");
 // ── Silent logger (prevents Baileys spam in console) ──────────
 const silentLogger = pino({ level: "silent" });
 
-// ── Reconnect State (per-session capped backoff) ──────────────
+// ── Reconnect & Shutdown State ────────────────────────────────
+let _shuttingDown = false;
 const _reconnectState = {}; // sid -> { tries, timer }
 function _clearReconnect(sid) {
     const st = _reconnectState[sid];
     if (st) { clearTimeout(st.timer); delete _reconnectState[sid]; }
+}
+function closeAllSockets() {
+    _shuttingDown = true;
+    for (const sid of Object.keys(_reconnectState)) _clearReconnect(sid);
+    for (const [sid, sess] of Object.entries(state.sessions || {})) {
+        try {
+            if (sess?.sock?.end) sess.sock.end(new Error("Server shutting down"));
+            else if (sess?.sock?.ws?.close) sess.sock.ws.close();
+        } catch (_) {}
+        state.removeSession(sid);
+    }
+    console.log("🔌 [WA] Closed all WhatsApp sockets cleanly (credentials preserved).");
 }
 
 // ── Per-node Anti-Ban Safety Gate ─────────────────────────────
@@ -103,6 +116,7 @@ function notifyAdmins(text, type = "info", sendWa = true) {
 
 // ── Start / Restore a WhatsApp session ────────────────────────
 async function startSession(sessionId, displayName, requesterInfo, sessionType = "public", silent = false) {
+    if (_shuttingDown) return;
     if (state.sessions[sessionId]?.status === "Connecting" ||
         state.sessions[sessionId]?.status === "Connected") {
         return;
@@ -148,9 +162,13 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
             },
             browser: config.WA_BROWSER,
             printQRInTerminal: false,
+            syncFullHistory: false,
+            markOnlineOnConnect: false,
             connectTimeoutMs: 60_000,
-            keepAliveIntervalMs: 25_000,
-            agent: agent, // Connects via Proxy if enabled
+            defaultQueryTimeoutMs: 60_000,
+            keepAliveIntervalMs: 20_000,
+            retryRequestDelayMs: 2000,
+            agent: agent,
         });
 
         // Anti-ban request shaping for every WA call this node makes.
@@ -194,10 +212,17 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
                 const rawErr = lastDisconnect?.error;
                 const errMsg = String((rawErr && (rawErr.message || rawErr.data)) || "").toLowerCase();
                 const errCode = rawErr?.output?.statusCode;
+                if (_shuttingDown) {
+                    _clearReconnect(sessionId);
+                    state.removeSession(sessionId);
+                    return;
+                }
                 const banned = errCode === DisconnectReason.forbidden
                     || (errCode === DisconnectReason.loggedOut && /ban|restrict|blocked/i.test(errMsg))
                     || (errCode === DisconnectReason.unavailableService && /ban|restrict|blocked/i.test(errMsg));
-                const deadCreds = !banned && (errCode === DisconnectReason.loggedOut || errCode === DisconnectReason.badSession);
+                // Only 401 loggedOut (device actually unlinked) permanently wipes creds.
+                // 500 badSession / 440 connectionReplaced retry with backoff instead of deleting creds.
+                const deadCreds = !banned && (errCode === DisconnectReason.loggedOut);
 
                 if (proxyInfo?.url) proxyManager.markProxyResult(proxyInfo.url, false, 0, rawErr?.message || "connection closed");
                 state.removeSession(sessionId);
@@ -214,7 +239,7 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
                         if (isSystem) saveSystemWaMeta(sessionId, ownerId, sessionType, banExtra);
                         else saveSessionMeta(sessionId, ownerId, sessionType, banExtra);
                     } catch (_) {}
-                    console.error(`🚫 [WA] ${isSystem ? "System/OTP" : "Node"} ${sessionId} BLOCKED by WhatsApp (${errCode}).`);
+                    console.error(`🚫 [WA] ${isSystem ? "System/OTP" : "Node"} ${sessionId} BLOCKED by WhatsApp (${errCode}): ${errMsg.slice(0, 150)}`);
                     if (state.pushUserNotification) {
                         state.pushUserNotification(ownerId, `🚫 Node ${sessionId} was blocked by WhatsApp (${errCode}). Remove it from Sessions and re-add once unblocked.`, "error");
                     }
@@ -227,32 +252,29 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
                     else deleteSessionMeta(sessionId);
                     if (usePG) pgState.dropWA(sessionId).catch(() => {});
 
-                    if (!silent) {
-                        notifyAdmins(`🔴 ${isSystem ? "System OTP Sender" : "Node"} Dead (Logged Out ${errCode}): ${sessionId} cleaned up.`, "error", !isSystem);
-                    }
+                    console.error(`🔴 [WA] ${isSystem ? "System/OTP" : "Node"} ${sessionId} logged out (${errCode}: ${errMsg.slice(0, 150)}) — cleaned up.`);
+                    notifyAdmins(`🔴 ${isSystem ? "System OTP Sender" : "Node"} Logged Out (${errCode}): ${sessionId} was unlinked by WhatsApp/phone.`, "error", !isSystem);
                 } else {
-                    // Transient network/server drop → reconnect with capped
-                    // exponential backoff + jitter. Give up after N tries so
-                    // a dead number is not hammered forever.
                     const prev = _reconnectState[sessionId]?.tries || 0;
                     const tries = prev + 1;
-                    const maxTries = Number(dynConfig.WA_MAX_RECONNECT_TRIES) || 9;
+                    const isReplaced = errCode === DisconnectReason.connectionReplaced;
+                    const maxTries = isReplaced ? 4 : (Number(dynConfig.WA_MAX_RECONNECT_TRIES) || 9);
                     if (tries > maxTries) {
                         _clearReconnect(sessionId);
-                        console.error(`❌ [WA] Node ${sessionId} gave up after ${maxTries} reconnect tries.`);
-                        if (!silent) notifyAdmins(`❌ Node offline: ${sessionId} gave up after ${maxTries} reconnect tries (${errCode}).`, "error");
+                        console.error(`❌ [WA] Node ${sessionId} gave up after ${maxTries} reconnect tries (${errCode}: ${errMsg.slice(0, 120)}).`);
+                        notifyAdmins(`❌ Node offline: ${sessionId} gave up after ${maxTries} reconnect tries (${errCode}).`, "error", !isSystem);
                     } else {
-                        const base = Math.max(Number(dynConfig.RECONNECT_DELAY) || 5000, 4000);
+                        const base = isReplaced ? 12000 : Math.max(Number(dynConfig.RECONNECT_DELAY) || 5000, 4000);
                         const delayMs = Math.min(base * Math.pow(1.8, tries - 1) + Math.floor(Math.random() * 3000), 120000);
                         _clearReconnect(sessionId);
                         _reconnectState[sessionId] = {
                             tries,
                             timer: setTimeout(async () => {
                                 delete _reconnectState[sessionId];
-                                await startSession(sessionId, displayName, requesterInfo, sessionType, true);
+                                if (!_shuttingDown) await startSession(sessionId, displayName, requesterInfo, sessionType, true);
                             }, delayMs),
                         };
-                        console.log(`♻️ [WA] Node ${sessionId} dropped (${errCode}) — reconnect attempt ${tries}/${maxTries} in ${Math.round(delayMs / 1000)}s`);
+                        console.log(`♻️ [WA] Node ${sessionId} dropped (${errCode}${errMsg ? ": " + errMsg.slice(0, 60) : ""}) — reconnect attempt ${tries}/${maxTries} in ${Math.round(delayMs / 1000)}s`);
                     }
                 }
             }
@@ -547,6 +569,27 @@ async function resolveWhatsAppJid(sock, cleanPhone) {
     return waRes.jid;
 }
 
+// Serialize outbound system WhatsApp sends with natural typing presence & spacing
+let _sysSendQueue = Promise.resolve();
+function enqueueSystemSend(task) {
+    const run = _sysSendQueue.then(task, task);
+    _sysSendQueue = run.catch(() => {});
+    return run;
+}
+
+async function sendHumanLike(sock, jid, payload, timeoutMs = 15000) {
+    return enqueueSystemSend(async () => {
+        try { await sock.presenceSubscribe(jid).catch(() => {}); } catch (_) {}
+        try { await sock.sendPresenceUpdate("composing", jid).catch(() => {}); } catch (_) {}
+        await new Promise(r => setTimeout(r, 650 + Math.floor(Math.random() * 550)));
+        try { await sock.sendPresenceUpdate("paused", jid).catch(() => {}); } catch (_) {}
+        return await Promise.race([
+            sock.sendMessage(jid, payload),
+            new Promise((_, rej) => setTimeout(() => rej(new Error("WhatsApp send timed out. Try again.")), timeoutMs)),
+        ]);
+    });
+}
+
 async function sendWhatsAppMessage(phoneOrUid, text) {
     const cleanPhone = resolveTargetPhone(phoneOrUid);
     if (!cleanPhone) return { ok: false, reason: "no_phone" };
@@ -554,10 +597,7 @@ async function sendWhatsAppMessage(phoneOrUid, text) {
     if (!sock) return { ok: false, reason: "no_system_node" };
     try {
         const jid = await resolveWhatsAppJid(sock, cleanPhone);
-        await Promise.race([
-            sock.sendMessage(jid, { text: String(text) }),
-            new Promise((_, rej) => setTimeout(() => rej(new Error("Send timed out")), 15000)),
-        ]);
+        await sendHumanLike(sock, jid, { text: String(text) }, 15000);
         return { ok: true, jid };
     } catch (err) {
         console.warn(`⚠️ [System WA] Message to +${cleanPhone} failed: ${err.message}`);
@@ -572,10 +612,7 @@ async function sendWhatsAppDocument(phoneOrUid, buffer, fileName, mimetype = "te
     if (!sock) return { ok: false, reason: "no_system_node" };
     try {
         const jid = await resolveWhatsAppJid(sock, cleanPhone);
-        await Promise.race([
-            sock.sendMessage(jid, { document: buffer, fileName, mimetype, caption }),
-            new Promise((_, rej) => setTimeout(() => rej(new Error("Document send timed out")), 20000)),
-        ]);
+        await sendHumanLike(sock, jid, { document: buffer, fileName, mimetype, caption }, 20000);
         return { ok: true, jid };
     } catch (err) {
         console.warn(`⚠️ [System WA] Document to +${cleanPhone} failed: ${err.message}`);
@@ -642,10 +679,7 @@ async function sendWhatsAppOTP(phone, otp) {
         `⏳ Expires in 5 minutes.\n` +
         `Do not share this code with anyone.`;
 
-    await Promise.race([
-        sock.sendMessage(jid, { text: msg }),
-        new Promise((_, rej) => setTimeout(() => rej(new Error("WhatsApp send timed out. Try again.")), 15000)),
-    ]);
+    await sendHumanLike(sock, jid, { text: msg }, 15000);
     console.log(`📲 [WA OTP] Sent login code to +${cleanPhone}`);
     return { ok: true, jid };
 }
@@ -658,6 +692,7 @@ module.exports = {
     listUserSessions,
     listAllSessions,
     warmupNodes,
+    closeAllSockets,
     sendWhatsAppOTP,
     sendWhatsAppMessage,
     sendWhatsAppDocument,

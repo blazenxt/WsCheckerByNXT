@@ -11,7 +11,7 @@ const fs = require("fs");
 
 const config = require("./config");
 const { initDB, syncDB, ensureOwnerAccount } = require("./database");
-const { loadSavedSessions, notifyAdminsWA } = require("./whatsapp");
+const { loadSavedSessions, notifyAdminsWA, closeAllSockets } = require("./whatsapp");
 const { startServer } = require("./web_server");
 const state = require("./state");
 
@@ -91,6 +91,11 @@ async function main() {
         setTimeout(() => { console.log("⚡ [Shutdown] Failsafe — forcing exit."); process.exit(0); }, 8000).unref();
 
         try {
+            await Promise.race([
+                notifyAdminsWA(`🛑 *System Offline*\nSignal: \`${signal}\`\nDatabase backed up & flushed.`),
+                new Promise(r => setTimeout(r, 2000)),
+            ]).catch(() => {});
+            closeAllSockets();
             const dbPath = config.dataPath(config.DB_FILE);
             if (fs.existsSync(dbPath)) {
                 fs.copyFileSync(dbPath, dbPath + ".bak_shutdown");
@@ -100,10 +105,6 @@ async function main() {
             console.log("✅ [Shutdown] Database writes flushed.");
             await require("./pg_state").flushAll();
             console.log("✅ [Shutdown] WhatsApp session state flushed to Postgres.");
-            await Promise.race([
-                notifyAdminsWA(`🛑 *System Offline*\nSignal: \`${signal}\`\nDatabase backed up & flushed.`),
-                new Promise(r => setTimeout(r, 2500)),
-            ]).catch(() => {});
         } catch (err) {
             console.error("❌ [Shutdown] Error during shutdown:", err.message);
         }

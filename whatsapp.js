@@ -28,13 +28,36 @@ const silentLogger = pino({ level: "warn" });
 // ── Reconnect & Shutdown State ────────────────────────────────
 let _shuttingDown = false;
 const _reconnectState = {}; // sid -> { tries, timer }
+const _ackWaiters = new Map(); // msgId -> { resolve, reject, timer }
 function _clearReconnect(sid) {
     const st = _reconnectState[sid];
     if (st) { clearTimeout(st.timer); delete _reconnectState[sid]; }
 }
+function _settleAck(msgId, errCode = null) {
+    const w = _ackWaiters.get(msgId);
+    if (!w) return;
+    _ackWaiters.delete(msgId);
+    clearTimeout(w.timer);
+    if (errCode) {
+        const msg = String(errCode) === "463"
+            ? "WhatsApp blocked outgoing message (Error 463: sender account reachout timelock / cold-contact block)."
+            : `WhatsApp rejected outgoing message (Error ${errCode}).`;
+        const e = new Error(msg);
+        e.code = `WA_ACK_${errCode}`;
+        e.ackError = String(errCode);
+        w.reject(e);
+    } else {
+        w.resolve({ ok: true, id: msgId });
+    }
+}
 function closeAllSockets() {
     _shuttingDown = true;
     for (const sid of Object.keys(_reconnectState)) _clearReconnect(sid);
+    for (const [id, w] of _ackWaiters.entries()) {
+        clearTimeout(w.timer);
+        w.resolve({ ok: false, aborted: true });
+        _ackWaiters.delete(id);
+    }
     for (const [sid, sess] of Object.entries(state.sessions || {})) {
         try {
             if (sess?.sock?.end) sess.sock.end(new Error("Server shutting down"));
@@ -192,11 +215,13 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
         // Log WhatsApp server ACKs (errors / delivery) & message status transitions
         if (sock.ws && typeof sock.ws.on === "function") {
             sock.ws.on("CB:ack,class:message", (node) => {
+                const msgId = node?.attrs?.id;
                 const err = node?.attrs?.error;
+                if (msgId) _settleAck(msgId, err || null);
                 if (err) {
-                    console.error(`⚠️ [WA ACK ERROR] [${sessionId}] id=${node.attrs.id} to=${node.attrs.from || "?"} error=${err} attrs=${JSON.stringify(node.attrs)}`);
+                    console.error(`⚠️ [WA ACK ERROR] [${sessionId}] id=${msgId} to=${node.attrs.from || "?"} error=${err} attrs=${JSON.stringify(node.attrs)}`);
                 } else if (isSystem) {
-                    console.log(`📨 [WA ACK] [${sessionId}] id=${node?.attrs?.id} to=${node?.attrs?.from || "?"} type=${node?.attrs?.type || "ok"}`);
+                    console.log(`📨 [WA ACK] [${sessionId}] id=${msgId} to=${node?.attrs?.from || "?"} type=${node?.attrs?.type || "ok"}`);
                 }
             });
         }
@@ -309,7 +334,7 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
             if (!msg.message || msg.key.fromMe || msg.key.remoteJid === "status@broadcast") return;
 
             const liveConfig = config.dynamic;
-            if (liveConfig.AUTO_RESPONDER) {
+            if (!isSystem && liveConfig.AUTO_RESPONDER) {
                 try {
                     // Simulating human interaction: Mark as read
                     await sock.readMessages([msg.key]); 
@@ -599,17 +624,30 @@ function enqueueSystemSend(task) {
     return run;
 }
 
+function waitForMessageAck(msgId, waitMs = 3500) {
+    if (!msgId) return Promise.resolve({ ok: true });
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+            _ackWaiters.delete(msgId);
+            resolve({ ok: true, timedOut: true });
+        }, waitMs);
+        _ackWaiters.set(msgId, { resolve, reject, timer });
+    });
+}
+
 async function sendHumanLike(sock, jid, payload, timeoutMs = 15000) {
     return enqueueSystemSend(async () => {
-        try { await sock.presenceSubscribe(jid).catch(() => {}); } catch (_) {}
-        try { await sock.sendPresenceUpdate("composing", jid).catch(() => {}); } catch (_) {}
-        await new Promise(r => setTimeout(r, 650 + Math.floor(Math.random() * 550)));
-        try { await sock.sendPresenceUpdate("paused", jid).catch(() => {}); } catch (_) {}
+        const cleanPayload = (payload && typeof payload.text === "string" && payload.linkPreview === undefined)
+            ? { ...payload, linkPreview: null }
+            : payload;
         const sent = await Promise.race([
-            sock.sendMessage(jid, payload),
+            sock.sendMessage(jid, cleanPayload),
             new Promise((_, rej) => setTimeout(() => rej(new Error("WhatsApp send timed out. Try again.")), timeoutMs)),
         ]);
-        console.log(`📤 [WA Send] from=${sock.user?.id || "?"} to=${jid} msgId=${sent?.key?.id || "?"} status=${sent?.status ?? "?"}`);
+        const msgId = sent?.key?.id;
+        console.log(`📤 [WA Send] from=${sock.user?.id || "?"} to=${jid} msgId=${msgId || "?"} status=${sent?.status ?? "?"}`);
+        await waitForMessageAck(msgId, 3500);
+        await new Promise(r => setTimeout(r, 350 + Math.floor(Math.random() * 400)));
         return sent;
     });
 }

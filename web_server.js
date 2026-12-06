@@ -532,7 +532,7 @@ function startServer() {
             });
             res.json({ ok: true, message: "Login OTP sent to your WhatsApp number.", expiresIn: 300, cooldown: 30 });
         } catch (err) {
-            const status = err.code === "NO_NODE" ? 503 : 400;
+            const status = err.code === "NO_NODE" ? 503 : (err.code === "WA_ACK_463" ? 429 : 400);
             res.status(status).json({ ok: false, code: err.code || "OTP_SEND_FAILED", message: err.message || "Failed to send OTP via WhatsApp." });
         }
     });

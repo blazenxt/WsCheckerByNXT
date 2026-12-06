@@ -28,7 +28,8 @@ const silentLogger = pino({ level: "warn" });
 // ── Reconnect & Shutdown State ────────────────────────────────
 let _shuttingDown = false;
 const _reconnectState = {}; // sid -> { tries, timer }
-const _ackWaiters = new Map(); // msgId -> { resolve, reject, timer }
+const _ackWaiters = new Map(); // msgId -> { resolve, reject, timer, senderJid, targetJid }
+const _ack463Cooldown = new Map(); // `${senderPhone}:${targetJid}` -> untilMs
 function _clearReconnect(sid) {
     const st = _reconnectState[sid];
     if (st) { clearTimeout(st.timer); delete _reconnectState[sid]; }
@@ -39,6 +40,9 @@ function _settleAck(msgId, errCode = null) {
     _ackWaiters.delete(msgId);
     clearTimeout(w.timer);
     if (errCode) {
+        if (String(errCode) === "463" && w.targetJid) {
+            _ack463Cooldown.set(`${w.senderPhone || ""}:${w.targetJid}`, Date.now() + 10 * 60 * 1000);
+        }
         const msg = String(errCode) === "463"
             ? "WhatsApp blocked outgoing message (Error 463: sender account reachout timelock / cold-contact block)."
             : `WhatsApp rejected outgoing message (Error ${errCode}).`;
@@ -624,15 +628,21 @@ function enqueueSystemSend(task) {
     return run;
 }
 
-function waitForMessageAck(msgId, waitMs = 3500) {
+function waitForMessageAck(msgId, meta = {}, waitMs = 3500) {
     if (!msgId) return Promise.resolve({ ok: true });
     return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
             _ackWaiters.delete(msgId);
             resolve({ ok: true, timedOut: true });
         }, waitMs);
-        _ackWaiters.set(msgId, { resolve, reject, timer });
+        _ackWaiters.set(msgId, { resolve, reject, timer, ...meta });
     });
+}
+
+function isCooling463(sock, jid) {
+    const senderPhone = String(sock?.user?.id || "").split(":")[0].replace(/[^0-9]/g, "");
+    const until = _ack463Cooldown.get(`${senderPhone}:${jid}`) || 0;
+    return until > Date.now();
 }
 
 async function sendHumanLike(sock, jid, payload, timeoutMs = 15000) {
@@ -645,8 +655,9 @@ async function sendHumanLike(sock, jid, payload, timeoutMs = 15000) {
             new Promise((_, rej) => setTimeout(() => rej(new Error("WhatsApp send timed out. Try again.")), timeoutMs)),
         ]);
         const msgId = sent?.key?.id;
+        const senderPhone = String(sock?.user?.id || "").split(":")[0].replace(/[^0-9]/g, "");
         console.log(`📤 [WA Send] from=${sock.user?.id || "?"} to=${jid} msgId=${msgId || "?"} status=${sent?.status ?? "?"}`);
-        await waitForMessageAck(msgId, 3500);
+        await waitForMessageAck(msgId, { senderPhone, targetJid: jid }, 3500);
         await new Promise(r => setTimeout(r, 350 + Math.floor(Math.random() * 400)));
         return sent;
     });
@@ -659,6 +670,7 @@ async function sendWhatsAppMessage(phoneOrUid, text) {
     if (!sock) return { ok: false, reason: "no_system_node" };
     try {
         const jid = await resolveWhatsAppJid(sock, cleanPhone);
+        if (isCooling463(sock, jid)) return { ok: false, reason: "cooldown_463" };
         await sendHumanLike(sock, jid, { text: String(text) }, 15000);
         return { ok: true, jid };
     } catch (err) {

@@ -80,7 +80,7 @@ async function main() {
     try {
         console.log("⏳ [WhatsApp] Restoring saved nodes...");
         await loadSavedSessions();
-        notifyAdminsWA(`🚀 *${config.BRAND_NAME} ${config.BRAND_VER} Online*\nURL: ${config.DASHBOARD_URL}`).catch(() => {});
+        state.pushNotification(`🚀 ${config.BRAND_NAME} ${config.BRAND_VER} Online`, "success");
     } catch (err) {
         console.error("❌ [WhatsApp] Node restore failed:", err.message);
     }
@@ -91,10 +91,6 @@ async function main() {
         setTimeout(() => { console.log("⚡ [Shutdown] Failsafe — forcing exit."); process.exit(0); }, 8000).unref();
 
         try {
-            await Promise.race([
-                notifyAdminsWA(`🛑 *System Offline*\nSignal: \`${signal}\`\nDatabase backed up & flushed.`),
-                new Promise(r => setTimeout(r, 2000)),
-            ]).catch(() => {});
             closeAllSockets();
             const dbPath = config.dataPath(config.DB_FILE);
             if (fs.existsSync(dbPath)) {

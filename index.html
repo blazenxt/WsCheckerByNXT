@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<title>WS CHECKER v6 — Professional Checker Dashboard</title>
+<title>WS CHECKER v2 — Professional Checker Dashboard</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet"/>
 <link rel="manifest" href="/manifest.json"/>
 <link rel="icon" type="image/png" href="/assets/favicon-64.png"/>
@@ -857,10 +857,10 @@ h3 .ic{ vertical-align:-0.16em; }
   <header>
     <button class="btn-icon btn-menu-btn" id="btn-menu" style="display:none;" onclick="toggleNav()" title="Menu (Ctrl+M)" aria-label="Open menu"><svg class="ic" aria-hidden="true"><use href="#i-menu" xlink:href="#i-menu"></use></svg> </button>
     <div class="logo">
-      <img class="logo-icon logo-img" src="/assets/logo.png" alt="WS CHECKER v6" width="40" height="40">
+      <img class="logo-icon logo-img" src="/assets/logo.png" alt="WS CHECKER v2" width="40" height="40">
       <div>
         <div class="logo-text">WS <span>CHECKER</span></div>
-        <div class="logo-sub">Checker Suite · V6</div>
+        <div class="logo-sub">Checker Suite · V2</div>
       </div>
     </div>
     <div class="header-right">
@@ -911,9 +911,9 @@ h3 .ic{ vertical-align:-0.16em; }
   <div id="auth-panel" class="login-shell">
     <div class="auth-title" data-i18n="login_title">System <span>Login</span></div>
     <div class="auth-box">
-      <img class="auth-logo" src="/assets/logo.png" alt="WS CHECKER v6">
-      <input type="text" id="inp-uid" data-i18n-placeholder="ph_uid" placeholder="Username, Email, or ID" />
-      <input type="password" id="inp-pass" data-i18n-placeholder="ph_pass" placeholder="Password" />
+      <img class="auth-logo" src="/assets/logo.png" alt="WS CHECKER v2">
+      <input type="text" id="inp-uid" data-i18n-placeholder="ph_uid" placeholder="Username, Email, or ID" onkeydown="if(event.key==='Enter')login()" />
+      <input type="password" id="inp-pass" data-i18n-placeholder="ph_pass" placeholder="Password" onkeydown="if(event.key==='Enter')login()" />
       <button class="btn btn-primary" onclick="login()" data-i18n="login_btn" data-ic="zap">Login</button>
       <button class="btn btn-ghost" onclick="showSignupPage()">Create New Account</button>
       <button class="btn btn-ghost" onclick="showLandingPage()"><svg class="ic" aria-hidden="true"><use href="#i-chevl" xlink:href="#i-chevl"></use></svg> Back</button>
@@ -924,11 +924,11 @@ h3 .ic{ vertical-align:-0.16em; }
   <div id="signup-panel" class="login-shell">
     <div class="auth-title">Create <span>Account</span></div>
     <div class="auth-box">
-      <img class="auth-logo" src="/assets/logo.png" alt="WS CHECKER v6">
+      <img class="auth-logo" src="/assets/logo.png" alt="WS CHECKER v2">
       <input type="text" id="reg-name" placeholder="Display Name (optional)" />
       <input type="text" id="reg-username" placeholder="Username (e.g. john_doe)" />
       <input type="email" id="reg-email" placeholder="Email (optional)" />
-      <input type="password" id="reg-password" placeholder="Password (min 6 chars)" />
+      <input type="password" id="reg-password" placeholder="Password (min 6 chars)" onkeydown="if(event.key==='Enter')registerAccount()" />
       <button class="btn btn-primary" onclick="registerAccount()"><svg class="ic" aria-hidden="true"><use href="#i-zap" xlink:href="#i-zap"></use></svg> Create Account</button>
       <button class="btn btn-ghost" onclick="showLoginPage()">Already have an account? Login</button>
       <button class="btn btn-ghost" onclick="showLandingPage()"><svg class="ic" aria-hidden="true"><use href="#i-chevl" xlink:href="#i-chevl"></use></svg> Back</button>
@@ -939,8 +939,8 @@ h3 .ic{ vertical-align:-0.16em; }
   <div id="nav-backdrop" onclick="closeNav()"></div>
   <div class="nav-bar" id="main-nav" style="display:none;">
     <div class="nav-drawer-brand">
-      <img class="logo-icon logo-img" src="/assets/logo.png" alt="WS CHECKER v6" width="40" height="40">
-      <div class="nav-drawer-title">WS <span>CHECKER</span><small>V6 · MENU</small></div>
+      <img class="logo-icon logo-img" src="/assets/logo.png" alt="WS CHECKER v2" width="40" height="40">
+      <div class="nav-drawer-title">WS <span>CHECKER</span><small>V2 · MENU</small></div>
       <button class="btn-icon" onclick="closeNav()" title="Close menu" aria-label="Close menu"><svg class="ic" aria-hidden="true"><use href="#i-x" xlink:href="#i-x"></use></svg> </button>
     </div>
     <div class="nav-head">Main</div>
@@ -1200,19 +1200,14 @@ file_get_contents('/api/v1/check?key=API_KEY&number=919999999999')</pre><pre cla
 4. Click FIRE ENGINE and monitor live progress.
 5. Download CSV/TXT results or copy directly.
 
-Proxy help: create proxies.txt and enable from /proxies.</div><div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px;"><div class="card-title" style="font-size:13px;"><svg class="ic" aria-hidden="true"><use href="#i-chat" xlink:href="#i-chat"></use></svg> SUPPORT CHAT <button class="btn btn-ghost btn-sm" onclick="loadUserSupport()"><svg class="ic" aria-hidden="true"><use href="#i-refresh" xlink:href="#i-refresh"></use></svg></button></div><div id="support-user-history" class="pro-list" style="max-height:220px;overflow-y:auto;margin-bottom:10px;">No messages yet.</div><div style="display:flex;gap:10px;"><input id="support-user-input" class="input-txt" placeholder="Message admin support..." style="margin:0;flex:1;"><button class="btn btn-primary" style="margin:0;width:110px;" onclick="sendUserSupport()">SEND</button></div></div></div></div>
+Proxy help: create proxies.txt and enable from /proxies.</div><div style="border-top:1px solid var(--border);margin-top:18px;padding-top:16px;"><div class="card-title" style="font-size:13px;"><svg class="ic" aria-hidden="true"><use href="#i-chat" xlink:href="#i-chat"></use></svg> SUPPORT CHAT <button class="btn btn-ghost btn-sm" onclick="loadUserSupport()"><svg class="ic" aria-hidden="true"><use href="#i-refresh" xlink:href="#i-refresh"></use></svg></button></div><div id="support-user-history" class="pro-list" style="max-height:220px;overflow-y:auto;margin-bottom:10px;">No messages yet.</div><div style="display:flex;gap:10px;"><input id="support-user-input" class="input-txt" placeholder="Message admin support..." style="margin:0;flex:1;" onkeydown="if(event.key==='Enter')sendUserSupport()"><button class="btn btn-primary" style="margin:0;width:110px;" onclick="sendUserSupport()">SEND</button></div></div></div></div>
     <div id="tab-status" class="tab-section"><div class="card"><div class="card-title"><svg class="ic" aria-hidden="true"><use href="#i-wifi" xlink:href="#i-wifi"></use></svg> PUBLIC STATUS <button class="btn btn-ghost btn-sm" onclick="fetchPublicStatus()"><svg class="ic" aria-hidden="true"><use href="#i-refresh" xlink:href="#i-refresh"></use></svg></button></div><div id="status-box" class="pro-list"></div></div></div>
-    <div id="tab-changelog" class="tab-section"><div class="card"><div class="card-title"><svg class="ic" aria-hidden="true"><use href="#i-edit" xlink:href="#i-edit"></use></svg> CHANGELOG</div><div class="bot-console">v6.0.0 — full UI redesign (professional theme), button colors, force-join engine, isolated auto-login.
-
-Legacy v5 carried forward:
-- Proxy pool
-- Queue/jobs
-- Saved lists
-- Voucher manager
-- Audit logs
-- White-label foundation
-- Login fixed without captcha
-- Interactive API docs</div></div></div>
+    <div id="tab-changelog" class="tab-section"><div class="card"><div class="card-title"><svg class="ic" aria-hidden="true"><use href="#i-edit" xlink:href="#i-edit"></use></svg> CHANGELOG</div><div class="bot-console">v2.0.0 (WebOnly) — Standalone Website Edition:
+- Native web registration &amp; scrypt-hashed login (username, email, or ID)
+- Zero Telegram dependencies — direct web checker engine &amp; notifications
+- Self-service voucher redemption, password updates &amp; web support chat
+- PostgreSQL + file persistence, proxy pool, saved lists &amp; webhooks
+- Interactive API docs &amp; multi-page routing</div></div></div>
 
     <!-- 6. SUPPORT CHAT -->
     <div id="tab-support" class="tab-section">
@@ -1730,7 +1725,7 @@ function badgeText(d){
 function safeInitialTab(){ const t=tabFromLocation(); if((t==='tab-admin'||t==='tab-support'||t==='tab-audit'||t==='tab-vouchers'||t==='tab-branding') && !userInfo?.isAdmin){ if(history.replaceState) history.replaceState({tab:'tab-check'},'',routeForTab('tab-check')); return 'tab-check'; } return t; }
 let currentResType='reg'; let currentFilter='ALL';
 
-function welcomeVoice(){ if(!prefs.sound) return; try{ const u=new SpeechSynthesisUtterance('Welcome to WS CHECKER v6'); u.rate=.92; u.pitch=1; speechSynthesis.cancel(); speechSynthesis.speak(u);}catch(e){} }
+function welcomeVoice(){ if(!prefs.sound) return; try{ const u=new SpeechSynthesisUtterance('Welcome to WS CHECKER v2'); u.rate=.92; u.pitch=1; speechSynthesis.cancel(); speechSynthesis.speak(u);}catch(e){} }
 
 function hidePublicPanels(){ setDisplay('landing-panel','none'); setDisplay('auth-panel','none'); setDisplay('signup-panel','none'); }
 function showLandingPage(){ hidePublicPanels(); setDisplay('landing-panel','block'); if(history.replaceState && location.pathname!=='/') history.replaceState({},'', '/'); }
@@ -1750,7 +1745,7 @@ function toast(msg,type='info'){
   w.appendChild(e); setTimeout(()=>e.remove(),3500);
   try {
     if(prefs.desknot && typeof Notification!=='undefined' && Notification.permission==='granted') {
-      new Notification('WS CHECKER v6',{body:msg});
+      new Notification('WS CHECKER v2',{body:msg});
     }
   } catch(ex){}
 }
@@ -2059,7 +2054,7 @@ function downloadRes(type){
         failedNums.forEach(u=>{data+=`"${u}","Failed/Unknown","N/A","N/A","N/A","N/A","N/A"\n`;});
     } else {
         ext="txt";
-        data="════════════════════════════════════════\n   WS CHECKER v6 — RESULT LOG\n════════════════════════════════════════\n\n";
+        data="════════════════════════════════════════\n   WS CHECKER v2 — RESULT LOG\n════════════════════════════════════════\n\n";
         data+=`Date        : ${new Date().toLocaleString()}\nTotal       : ${regNums.length+unregNums.length+failedNums.length}\nRegistered  : ${regNums.length}\nUnreg       : ${unregNums.length}\nFailed      : ${failedNums.length}\nDuration    : ${fmtDuration(jobDuration)}\n\n`;
         if(shouldSort){
             let sorted={};
@@ -2087,7 +2082,7 @@ async function fetchHistory(){
 
 function dlHist(idx){
     const h=globalHistory[idx];
-    let data=`════════════════════════════════════════\n   WS CHECKER v6 — HISTORY LOG\n════════════════════════════════════════\n\n`;
+    let data=`════════════════════════════════════════\n   WS CHECKER v2 — HISTORY LOG\n════════════════════════════════════════\n\n`;
     data+=`Date Scanned   : ${esc(h.date)}\nTotal Numbers  : ${h.total}\nRegistered     : ${h.reg}\nBusiness Accs  : ${h.isBiz||0}\nUnregistered   : ${h.unreg}\n`;
     let blob=new Blob(['\ufeff',data],{type:'text/plain;charset=utf-8'}); let url=window.URL.createObjectURL(blob);
     let a=document.createElement('a'); a.href=url; a.download=`HistoryLog_${USER_ID}_Scan_${idx+1}.txt`; a.click(); window.URL.revokeObjectURL(url);
@@ -2149,7 +2144,7 @@ async function fetchSecurityCenter(){ try{ const r=await apiFetch('/api/admin/se
 async function saveFeatureFlags(){ try{ const raw=document.getElementById('feature-flags-json')?.innerText||'{}'; const features=JSON.parse(raw); const r=await apiFetch('/api/admin/feature-flags',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({features})}); const d=await r.json(); toast(d.ok?'Feature flags saved':'Failed',d.ok?'success':'error'); }catch(e){toast('Invalid JSON / owner only','error')} }
 async function encryptedBackup(){ try{ const r=await apiFetch('/api/admin/backup-encrypted',{method:'POST'}); const d=await r.json(); toast(d.ok?`Backup: ${d.file}`:'Backup failed',d.ok?'success':'error'); }catch(e){toast('Backup failed','error')} }
 async function fetchPublicStatus(){ try{ const r=await fetch('/api/public-status'); const d=await r.json(); setHTML('status-box',`<pre>${esc(JSON.stringify(d,null,2))}</pre>`); }catch(e){} }
-const COMMANDS=[['Dashboard','tab-dashboard'],['Checker','tab-check'],['Jobs','tab-jobs'],['Lists','tab-lists'],['Templates','tab-templates'],['Files','tab-files'],['Proxies','tab-proxies'],['Webhook Logs','tab-webhook-logs'],['Audit Logs','tab-audit'],['Vouchers','tab-vouchers'],['Branding','tab-branding'],['API Docs','tab-docs'],['Admin','tab-admin']];
+const COMMANDS=[['Dashboard','tab-dashboard'],['Checker','tab-check'],['History','tab-history'],['Sessions','tab-session'],['Jobs','tab-jobs'],['Lists','tab-lists'],['Templates','tab-templates'],['Files','tab-files'],['API & Webhooks','tab-profile'],['Proxies','tab-proxies'],['Webhook Logs','tab-webhook-logs'],['API Docs','tab-docs'],['Settings','tab-settings'],['Help & Support','tab-help'],['Status','tab-status'],['Changelog','tab-changelog'],['Audit Logs','tab-audit'],['Vouchers','tab-vouchers'],['Branding','tab-branding'],['Admin','tab-admin']];
 function openCommandPalette(){document.getElementById('cmd-palette').classList.add('open');renderCommands();setTimeout(()=>document.getElementById('cmd-input')?.focus(),50)}
 function closeCommandPalette(){document.getElementById('cmd-palette').classList.remove('open')}
 function renderCommands(){ const q=(getVal('cmd-input')||'').toLowerCase(); setHTML('cmd-results',COMMANDS.filter(c=>c[0].toLowerCase().includes(q)).map(c=>`<div class="list-item" onclick="closeCommandPalette();switchTab('${c[1]}')" style="cursor:pointer">${esc(c[0])}</div>`).join('')); }

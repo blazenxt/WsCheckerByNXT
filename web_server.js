@@ -714,7 +714,7 @@ function startServer() {
 
     app.get("/api/sysinfo", (req, res) => {
         const cpFile = path.join(__dirname, "COPYRIGHT.txt");
-        const text = fs.existsSync(cpFile) ? fs.readFileSync(cpFile, "utf-8") : "© 2026 WS CHECKER v6\nOwner: @firstoget";
+        const text = fs.existsSync(cpFile) ? fs.readFileSync(cpFile, "utf-8") : "© 2026 WS CHECKER v2";
         res.json({ ok: true, text });
     });
 
@@ -1011,7 +1011,7 @@ function startServer() {
         res.status(500).json({ ok: false, error: "Internal Server Error" });
     });
 
-    app.listen(PORT, "0.0.0.0", () => console.log(`\nWS CHECKER v6 API live on port ${PORT}!`));
+    app.listen(PORT, "0.0.0.0", () => console.log(`\nWS CHECKER v2 API live on port ${PORT}!`));
 }
 
 module.exports = { startServer };

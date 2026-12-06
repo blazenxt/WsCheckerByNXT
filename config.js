@@ -123,7 +123,7 @@ const config = {
     MAX_HISTORY: 50,
     DB_FILE: env("DB_FILE", "users.json"),
     BRAND_NAME: "WS CHECKER",
-    BRAND_VER: "v6.0.1-web",
+    BRAND_VER: "v2.0.0",
     WA_BROWSER: ["Ubuntu", "Chrome", "20.0.04"],
 
     // ── WhatsApp Session Pairing (branded code) ────────────────

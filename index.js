@@ -24,7 +24,7 @@ console.log(`
 ██████╔╝███████╗██║  ██║███████╗███████╗    ██║ ╚████║██╔╝ ██╗   ██║   
 ╚═════╝ ╚══════╝╚═╝  ╚═╝╚══════╝╚══════╝    ╚═╝  ╚═══╝╚═╝  ╚═╝   ╚═╝   
 
-      🔥 WS CHECKER v6.0.1 (WebOnly) — READY
+      🔥 WS CHECKER v2.0.0 (WebOnly) — READY
       URL: ${config.DASHBOARD_URL} | Port: ${config.PORT}
 `);
 
@@ -109,7 +109,7 @@ async function main() {
     process.on("SIGINT", () => shutdown("SIGINT"));
     process.on("SIGTERM", () => shutdown("SIGTERM"));
 
-    console.log("✅ [Core] All modules online. WS CHECKER v6 (WebOnly) is ready.");
+    console.log("✅ [Core] All modules online. WS CHECKER v2.0.0 (WebOnly) is ready.");
 }
 
 main().catch(err => {

@@ -22,8 +22,8 @@ const state  = require("./state");
 const proxyManager = require("./proxy_manager");
 const pgState = require("./pg_state");
 
-// ── Silent logger (prevents Baileys spam in console) ──────────
-const silentLogger = pino({ level: "silent" });
+// ── Warn/error logger (surfaces Baileys errors & acks without debug spam) ──
+const silentLogger = pino({ level: "warn" });
 
 // ── Reconnect & Shutdown State ────────────────────────────────
 let _shuttingDown = false;
@@ -189,6 +189,26 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
 
         sock.ev.on("creds.update", saveCreds);
 
+        // Log WhatsApp server ACKs (errors / delivery) & message status transitions
+        if (sock.ws && typeof sock.ws.on === "function") {
+            sock.ws.on("CB:ack,class:message", (node) => {
+                const err = node?.attrs?.error;
+                if (err) {
+                    console.error(`⚠️ [WA ACK ERROR] [${sessionId}] id=${node.attrs.id} to=${node.attrs.from || "?"} error=${err} attrs=${JSON.stringify(node.attrs)}`);
+                } else if (isSystem) {
+                    console.log(`📨 [WA ACK] [${sessionId}] id=${node?.attrs?.id} to=${node?.attrs?.from || "?"} type=${node?.attrs?.type || "ok"}`);
+                }
+            });
+        }
+        sock.ev.on("messages.update", (updates) => {
+            if (!isSystem) return;
+            for (const u of updates || []) {
+                if (u?.key?.fromMe && u?.update?.status != null) {
+                    console.log(`📬 [WA MSG STATUS] [${sessionId}] id=${u.key.id} to=${u.key.remoteJid} status=${u.update.status}`);
+                }
+            }
+        });
+
         // ── Connection Update ─────────────────────────────────
         sock.ev.on("connection.update", async (update) => {
             const { connection, lastDisconnect } = update;
@@ -201,7 +221,7 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
                 if (isSystem) saveSystemWaMeta(sessionId, requesterInfo.id, sessionType, metaExtra);
                 else saveSessionMeta(sessionId, requesterInfo.id, sessionType, metaExtra);
                 if (usePG) pgState.flushSession(sessionId).catch(() => {});
-                console.log(`✅ [WA] ${isSystem ? "System/OTP" : "Node"} Active [${sessionId}]`);
+                console.log(`✅ [WA] ${isSystem ? "System/OTP" : "Node"} Active [${sessionId}] (${sock.user?.id || "unknown"}${sock.user?.lid ? " / lid=" + sock.user.lid : ""})`);
 
                 if (!silent) {
                     notifyAdmins(`🟢 ${isSystem ? "System OTP Sender" : "Node"} Online: ${sessionType.toUpperCase()} (${sessionId}) by ${requesterInfo.name}`, "success");
@@ -559,10 +579,12 @@ function resolveTargetPhone(phoneOrUid) {
 }
 
 async function resolveWhatsAppJid(sock, cleanPhone) {
-    const [waRes] = await Promise.race([
+    const resList = await Promise.race([
         sock.onWhatsApp(cleanPhone),
         new Promise((_, rej) => setTimeout(() => rej(new Error("WhatsApp lookup timed out.")), 12000)),
     ]);
+    const waRes = Array.isArray(resList) ? resList[0] : null;
+    console.log(`🔎 [WA onWhatsApp] query=${cleanPhone} result=${JSON.stringify(waRes || null)}`);
     if (!waRes?.exists || !waRes?.jid) {
         throw new Error("This number is not registered on WhatsApp.");
     }
@@ -583,10 +605,12 @@ async function sendHumanLike(sock, jid, payload, timeoutMs = 15000) {
         try { await sock.sendPresenceUpdate("composing", jid).catch(() => {}); } catch (_) {}
         await new Promise(r => setTimeout(r, 650 + Math.floor(Math.random() * 550)));
         try { await sock.sendPresenceUpdate("paused", jid).catch(() => {}); } catch (_) {}
-        return await Promise.race([
+        const sent = await Promise.race([
             sock.sendMessage(jid, payload),
             new Promise((_, rej) => setTimeout(() => rej(new Error("WhatsApp send timed out. Try again.")), timeoutMs)),
         ]);
+        console.log(`📤 [WA Send] from=${sock.user?.id || "?"} to=${jid} msgId=${sent?.key?.id || "?"} status=${sent?.status ?? "?"}`);
+        return sent;
     });
 }
 

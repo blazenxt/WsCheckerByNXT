@@ -1111,9 +1111,10 @@ h3 .ic{ vertical-align:-0.16em; }
       <div class="card" style="max-width:560px; margin:30px auto; text-align:center; padding:30px;">
         <div class="card-title" style="justify-content:center; font-size:15px; margin-bottom:8px;"><span data-ic="wifi"> CONNECT NODE</span></div>
         <p style="font-size:12px; color:var(--text2); margin-bottom:14px; line-height:1.6; font-family:'Space Mono';">Add your WhatsApp number as a node.<br><b style="color:var(--text1);">Private</b> = runs only your checks · <b style="color:var(--text1);">Public</b> = joins the shared pool</p>
-        <div id="pair-type-switch" style="display:flex; gap:10px; justify-content:center; margin-bottom:12px;">
+        <div id="pair-type-switch" style="display:flex; gap:10px; justify-content:center; margin-bottom:12px; flex-wrap:wrap;">
           <button class="filter-btn active" id="pt-private" onclick="setPairType('private', this)">🔒 PRIVATE</button>
           <button class="filter-btn" id="pt-public" onclick="setPairType('public', this)">🌍 PUBLIC</button>
+          <button class="filter-btn" id="pt-otp" style="display:none;" onclick="setPairType('otp', this)">🔑 OTP SENDER</button>
         </div>
         <div id="pair-type-note" style="font-size:11px; color:var(--text2); font-family:'Space Mono'; margin-bottom:14px;">Private node — only YOUR checks run through this number (recommended)</div>
         <input type="number" id="pair-phone" class="input-txt" data-i18n-placeholder="ph_phone" placeholder="Phone Number" style="text-align:center; font-size: 18px; letter-spacing:2px; height:55px;">
@@ -1873,7 +1874,7 @@ function applyAuthSuccess(d, uid){
   setTxt('api-key-box',d.user.apiKey||'No API Key. Click Generate.');
   setTxt('prof-expiry',d.user.vipExpiry?"VIP Expiry: "+new Date(d.user.vipExpiry).toLocaleDateString():(d.user.proExpiry?"PRO Expiry: "+new Date(d.user.proExpiry).toLocaleDateString():"Expiry: Lifetime"));
   if(d.user.webhookUrl) setVal('webhook-input', d.user.webhookUrl);
-  setDisplay('btn-notif','block'); setInterval(pollNotifs,5000); if(d.isAdmin){ setDisplay('nav-admin-head','block'); setDisplay('nav-admin','block'); setDisplay('nav-support','block'); setDisplay('nav-audit','block'); setDisplay('nav-vouchers','block'); setDisplay('nav-proxies','block'); if(d.isOwner) setDisplay('nav-branding','block'); setDisplay('nav-security','block'); } if(d.isOwner) setDisplay('owner-mode-card','block');
+  setDisplay('btn-notif','block'); setInterval(pollNotifs,5000); if(d.isAdmin){ setDisplay('nav-admin-head','block'); setDisplay('nav-admin','block'); setDisplay('nav-support','block'); setDisplay('nav-audit','block'); setDisplay('nav-vouchers','block'); setDisplay('nav-proxies','block'); setDisplay('pt-otp','inline-flex'); if(d.isOwner) setDisplay('nav-branding','block'); setDisplay('nav-security','block'); } if(d.isOwner) setDisplay('owner-mode-card','block');
   hidePublicPanels(); setDisplay('main-nav','flex'); setDisplay('btn-menu','block'); setDisplay('app-container','block'); setDisplay('global-status','flex'); setDisplay('logout-btn','block'); setDisplay('live-clock','block');
   switchTab(safeInitialTab(), null, false);
   fetchSysStatus();
@@ -1976,7 +1977,7 @@ async function hydrateSession(){
     setTxt('api-key-box',d.user.apiKey||'No API Key. Click Generate.');
     setTxt('prof-expiry',d.user.vipExpiry?"VIP Expiry: "+new Date(d.user.vipExpiry).toLocaleDateString():(d.user.proExpiry?"PRO Expiry: "+new Date(d.user.proExpiry).toLocaleDateString():"Expiry: Lifetime"));
     if(d.user.webhookUrl) setVal('webhook-input', d.user.webhookUrl);
-    setDisplay('btn-notif','block'); setInterval(pollNotifs,5000); if(d.isAdmin){ setDisplay('nav-admin-head','block'); setDisplay('nav-admin','block'); setDisplay('nav-support','block'); setDisplay('nav-audit','block'); setDisplay('nav-vouchers','block'); setDisplay('nav-proxies','block'); if(d.isOwner) setDisplay('nav-branding','block'); setDisplay('nav-security','block'); } if(d.isOwner) setDisplay('owner-mode-card','block');
+    setDisplay('btn-notif','block'); setInterval(pollNotifs,5000); if(d.isAdmin){ setDisplay('nav-admin-head','block'); setDisplay('nav-admin','block'); setDisplay('nav-support','block'); setDisplay('nav-audit','block'); setDisplay('nav-vouchers','block'); setDisplay('nav-proxies','block'); setDisplay('pt-otp','inline-flex'); if(d.isOwner) setDisplay('nav-branding','block'); setDisplay('nav-security','block'); } if(d.isOwner) setDisplay('owner-mode-card','block');
     hidePublicPanels(); setDisplay('main-nav','flex'); setDisplay('btn-menu','block'); setDisplay('app-container','block'); setDisplay('global-status','flex'); setDisplay('logout-btn','block'); setDisplay('live-clock','block');
     switchTab(safeInitialTab(), null, false); fetchSysStatus(); if(prefs.refresh && !liveStatusPoll) liveStatusPoll=setInterval(fetchSysStatus,10000);
     welcomeVoice(); return true;
@@ -2256,9 +2257,11 @@ function setPairType(t, el){
     document.querySelectorAll('#pair-type-switch .filter-btn').forEach(b=>b.classList.remove('active'));
     if(el) el.classList.add('active');
     const note=document.getElementById('pair-type-note');
-    if(note) note.innerHTML = t==='public'
-        ? '🌍 Public node — joins the shared pool; other users without a node can also check through it (higher traffic = higher risk)'
-        : '🔒 Private node — only YOUR checks run through this number (recommended)';
+    if(note) note.innerHTML = t==='otp'
+        ? '🔑 OTP Sender node — dedicated exclusively to sending login codes to users (never used for bulk number checks)'
+        : (t==='public'
+            ? '🌍 Public node — joins the shared pool; other users without a node can also check through it (higher traffic = higher risk)'
+            : '🔒 Private node — only YOUR checks run through this number (recommended)');
     const title=document.getElementById('pair-result'); if(title) setDisplay('pair-result','none');
 }
 
@@ -2274,7 +2277,7 @@ async function loadMyNodes(){
         const IC={Connected:'🟢',Connecting:'🟡',Offline:'🔴',Blocked:'🚫'};
         box.innerHTML=rows.map(n=>{
             const icon=IC[n.status]||'⚪';
-            const typeTxt=n.type==='public'?'🌍 PUBLIC':'🔒 PRIVATE';
+            const typeTxt=n.type==='otp'?'🔑 OTP SENDER':(n.type==='public'?'🌍 PUBLIC':'🔒 PRIVATE');
             const when=n.connectedAt?(' · '+new Date(n.connectedAt).toLocaleDateString('en-IN',{day:'2-digit',month:'short'})):'';
             const btns=[];
             btns.push('<button class="btn btn-ghost btn-sm" onclick="delMyNode(\''+escAttr(n.sid)+'\')">🗑️ Delete</button>');

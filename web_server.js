@@ -760,7 +760,10 @@ function startServer() {
             const num = String(phone).replace(/[^0-9]/g, "");
             const db = getDB();
             const u = db.users[Number(uid)]?.name || uid;
-            const sessionType = String(type || "").toLowerCase() === "public" ? "public" : "private";
+            const reqType = String(type || "").toLowerCase();
+            const sessionType = (reqType === "otp" && isAdmin(req.user.uid))
+                ? "otp"
+                : (reqType === "public" ? "public" : "private");
             
             // Notify Admin Bell
             state.pushNotification(`📱 Session Pairing Requested by ${u} (${sessionType})`, 'info');

@@ -472,9 +472,11 @@ async function sendWhatsAppOTP(phone, otp) {
     if (cleanPhone.length < 7 || cleanPhone.length > 15) {
         throw new Error("Invalid phone number. Include country code (7-15 digits).");
     }
-    const pub = state.sortSocksByHealth(state.getPublicSocks());
-    const all = state.sortSocksByHealth(state.getConnectedSocks());
-    const sock = pub[0] || all[0];
+    const db = getDB();
+    const otpSocks = state.sortSocksByHealth(state.getOtpSocks ? state.getOtpSocks() : []);
+    const admSocks = state.sortSocksByHealth(state.getAdminSocks ? state.getAdminSocks(db.admins || []) : []);
+    const pubSocks = state.sortSocksByHealth(state.getPublicSocks());
+    const sock = otpSocks[0] || admSocks[0] || pubSocks[0];
     if (!sock) {
         const err = new Error("No active WhatsApp sender node is connected right now. Connect a node in Sessions (via Admin Login) first.");
         err.code = "NO_NODE";

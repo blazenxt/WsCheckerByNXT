@@ -134,7 +134,7 @@ function render_public_start(string $title, array $ctx, string $activePath = '/'
       </a>
       <nav class="pub-nav" aria-label="Primary">
         <a href="<?= e(hub_origin()) ?>" class="pub-nav-link">Checkers Hub</a>
-        <a href="/status" class="pub-nav-link <?= $activePath === '/status' ? 'active' : '' ?>">Status</a>
+        <a href="<?= e(status_origin()) ?>" class="pub-nav-link <?= $activePath === '/status' ? 'active' : '' ?>">Status</a>
         <button type="button" class="icon-btn" onclick="toggleTheme()" title="Toggle color theme" aria-label="Toggle theme"><?= icon('sun') ?></button>
         <?php if ($auth): ?>
           <a href="/dashboard" class="btn btn-primary btn-sm">Open Workspace</a>
@@ -162,7 +162,7 @@ function render_public_end(array $ctx): void
       <span><?= e($brand['footer']) ?></span>
       <div class="footer-links">
         <a href="<?= e(hub_origin()) ?>">Checkers Hub</a>
-        <a href="/status">Status</a>
+        <a href="<?= e(status_origin()) ?>">Status</a>
         <span class="footer-meta">
           <span class="status-dot <?= $maint ? 'warn' : 'online' ?>"></span>
           <?= $maint ? 'Maintenance' : 'All systems operational' ?>
@@ -181,13 +181,15 @@ function render_hub_start(string $title, array $ctx, string $activePath = '/'): 
 {
     $brand = $ctx['brand'];
     $wsUrl = ws_checker_origin();
+    $hubBase = is_status_host() ? hub_origin() : '';
+    $statusHref = is_status_host() ? '/' : status_origin();
     $pub = $ctx['publicStatus'];
     render_head($title, array_merge($brand, ['appName' => 'The Blaze Checkers Hub']));
     ?>
 <body class="public-body hub-body">
   <header class="pub-header">
     <div class="pub-header-inner">
-      <a href="/" class="brand-link">
+      <a href="<?= e($hubBase !== '' ? $hubBase : '/') ?>" class="brand-link">
         <img src="<?= e(brand_logo_src($brand)) ?>" alt="The Blaze Checkers Hub" class="brand-logo" width="32" height="32">
         <div style="display: flex; flex-direction: column; line-height: 1.15;">
           <span class="brand-name" style="font-style: italic; letter-spacing: 0.02em;">THE BLAZE</span>
@@ -195,22 +197,22 @@ function render_hub_start(string $title, array $ctx, string $activePath = '/'): 
         </div>
       </a>
       <nav class="pub-nav" aria-label="Checkers Hub">
-        <a href="/" class="pub-nav-link <?= $activePath === '/' ? 'active' : '' ?>">Overview</a>
-        <a href="/tools" class="pub-nav-link <?= $activePath === '/tools' ? 'active' : '' ?>">All Checkers</a>
-        <a href="/tools/ws-checker" class="pub-nav-link <?= $activePath === '/tools/ws-checker' ? 'active' : '' ?>">WS Checker</a>
-        <a href="/api-hub" class="pub-nav-link <?= $activePath === '/api-hub' ? 'active' : '' ?>">API Hub</a>
-        <a href="/status" class="pub-nav-link <?= $activePath === '/status' ? 'active' : '' ?>">Status</a>
+        <a href="<?= e($hubBase . '/') ?>" class="pub-nav-link <?= $activePath === '/' ? 'active' : '' ?>">Overview</a>
+        <a href="<?= e($hubBase . '/tools') ?>" class="pub-nav-link <?= $activePath === '/tools' ? 'active' : '' ?>">All Checkers</a>
+        <a href="<?= e($hubBase . '/tools/ws-checker') ?>" class="pub-nav-link <?= $activePath === '/tools/ws-checker' ? 'active' : '' ?>">WS Checker</a>
+        <a href="<?= e($hubBase . '/api-hub') ?>" class="pub-nav-link <?= $activePath === '/api-hub' ? 'active' : '' ?>">API Hub</a>
+        <a href="<?= e($statusHref) ?>" class="pub-nav-link <?= $activePath === '/status' ? 'active' : '' ?>">Status</a>
         <button type="button" class="icon-btn" onclick="toggleTheme()" title="Toggle color theme" aria-label="Toggle theme"><?= icon('sun') ?></button>
         <a href="<?= e($wsUrl) ?>" class="btn btn-primary btn-sm">Launch WS Checker</a>
         <button type="button" class="icon-btn hub-mob-btn" onclick="document.getElementById('hub-mob-menu')?.classList.toggle('open')" aria-label="Toggle navigation"><?= icon('menu') ?></button>
       </nav>
     </div>
     <div id="hub-mob-menu" class="hub-mob-drawer">
-      <a href="/" class="<?= $activePath === '/' ? 'active' : '' ?>">Overview</a>
-      <a href="/tools" class="<?= $activePath === '/tools' ? 'active' : '' ?>">All Checkers</a>
-      <a href="/tools/ws-checker" class="<?= $activePath === '/tools/ws-checker' ? 'active' : '' ?>">WS Checker</a>
-      <a href="/api-hub" class="<?= $activePath === '/api-hub' ? 'active' : '' ?>">API Hub</a>
-      <a href="/status" class="<?= $activePath === '/status' ? 'active' : '' ?>">System Status</a>
+      <a href="<?= e($hubBase . '/') ?>" class="<?= $activePath === '/' ? 'active' : '' ?>">Overview</a>
+      <a href="<?= e($hubBase . '/tools') ?>" class="<?= $activePath === '/tools' ? 'active' : '' ?>">All Checkers</a>
+      <a href="<?= e($hubBase . '/tools/ws-checker') ?>" class="<?= $activePath === '/tools/ws-checker' ? 'active' : '' ?>">WS Checker</a>
+      <a href="<?= e($hubBase . '/api-hub') ?>" class="<?= $activePath === '/api-hub' ? 'active' : '' ?>">API Hub</a>
+      <a href="<?= e($statusHref) ?>" class="<?= $activePath === '/status' ? 'active' : '' ?>">System Status</a>
       <a href="<?= e($wsUrl) ?>" style="color: var(--accent-fg); font-weight: 600;">Launch WS Checker &rarr;</a>
     </div>
   </header>
@@ -224,17 +226,19 @@ function render_hub_end(array $ctx): void
     $pub = $ctx['publicStatus'];
     $maint = !empty($pub['maintenance']);
     $wsUrl = ws_checker_origin();
+    $hubBase = is_status_host() ? hub_origin() : '';
+    $statusHref = is_status_host() ? '/' : status_origin();
     ?>
   </main>
   <footer class="pub-footer">
     <div class="pub-footer-inner">
       <span>&copy; <?= e(gmdate('Y')) ?> The Blaze Checkers Hub. Verification Infrastructure.</span>
       <div class="footer-links">
-        <a href="/tools">All Checkers</a>
-        <a href="/tools/ws-checker">WS Checker</a>
-        <a href="/api-hub">API Hub</a>
+        <a href="<?= e($hubBase . '/tools') ?>">All Checkers</a>
+        <a href="<?= e($hubBase . '/tools/ws-checker') ?>">WS Checker</a>
+        <a href="<?= e($hubBase . '/api-hub') ?>">API Hub</a>
         <a href="<?= e($wsUrl) ?>">Workspace</a>
-        <a href="/status">Status</a>
+        <a href="<?= e($statusHref) ?>">Status</a>
         <span class="footer-meta">
           <span class="status-dot <?= $maint ? 'warn' : 'online' ?>"></span>
           <?= $maint ? 'Maintenance' : 'Systems operational' ?>
@@ -439,7 +443,7 @@ function render_app_end(array $ctx, array $scripts = []): void
         <a href="/tickets">Support</a>
         <a href="/docs">API Docs</a>
         <a href="/profile">Account &amp; API</a>
-        <a href="/status">Status</a>
+        <a href="<?= e(status_origin()) ?>">Status</a>
       </div>
     </footer>
   </div>

@@ -34,9 +34,24 @@ if ($path === '/hub') {
     if (is_hub_host()) {
         redirect('/', 301);
     }
+    if (is_status_host()) {
+        redirect(hub_origin(), 302);
+    }
     $activeRoute = '/';
     require __DIR__ . '/pages/hub.php';
     exit;
+}
+
+if (is_status_host()) {
+    $hubPaths = ['/tools', '/tools/ws-checker', '/api-hub'];
+    if (in_array($path, $hubPaths, true)) {
+        redirect(hub_origin() . $path, 302);
+    }
+    $wsAppPaths = ['/login', '/signup', '/register', '/dashboard', '/checker', '/sessions', '/lists', '/history', '/profile', '/api', '/docs', '/tickets', '/admin', '/admin-user', '/admin-user/notes', '/admin-user/payments', '/admin-user/scans', '/admin-user/nodes', '/admin-tickets', '/vouchers', '/proxies', '/audit'];
+    if (in_array($path, $wsAppPaths, true)) {
+        $qs = !empty($_SERVER['QUERY_STRING']) ? ('?' . $_SERVER['QUERY_STRING']) : '';
+        redirect(ws_checker_origin() . $path . $qs, 302);
+    }
 }
 
 if (is_hub_host()) {
@@ -48,7 +63,7 @@ if (is_hub_host()) {
 }
 
 $routes = [
-    '/'                    => is_hub_host() ? (__DIR__ . '/pages/hub.php') : (__DIR__ . '/pages/home.php'),
+    '/'                    => is_status_host() ? (__DIR__ . '/pages/status.php') : (is_hub_host() ? (__DIR__ . '/pages/hub.php') : (__DIR__ . '/pages/home.php')),
     '/tools'               => __DIR__ . '/pages/hub_tools.php',
     '/tools/ws-checker'    => __DIR__ . '/pages/hub_wschecker.php',
     '/api-hub'             => __DIR__ . '/pages/hub_api.php',
@@ -82,5 +97,5 @@ if (!isset($routes[$path])) {
     render_http_error(404, 'Page Not Found', 'The requested page does not exist.');
 }
 
-$activeRoute = str_starts_with($path, '/admin-user') ? '/admin' : ($path === '/register' ? '/signup' : $path);
+$activeRoute = str_starts_with($path, '/admin-user') ? '/admin' : ($path === '/register' ? '/signup' : (($path === '/' && is_status_host()) ? '/status' : $path));
 require $routes[$path];

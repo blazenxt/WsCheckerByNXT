@@ -34,7 +34,7 @@ render_hub_start('Verification Infrastructure & Checkers Suite', $ctx, '/');
         <a href="<?= e($wsUrl) ?>" class="btn btn-primary"><?= icon('search') ?> Launch WS Checker</a>
         <a href="/tools" class="btn btn-secondary">Explore Suite</a>
         <a href="/api-hub" class="btn btn-ghost"><?= icon('code') ?> Developer API</a>
-        <a href="/status" class="btn btn-ghost"><?= icon('activity') ?> Live Status</a>
+        <a href="<?= e(status_origin()) ?>" class="btn btn-ghost"><?= icon('activity') ?> Live Status</a>
       </div>
 
       <div class="hub-kpi-strip">
@@ -65,7 +65,7 @@ render_hub_start('Verification Infrastructure & Checkers Suite', $ctx, '/');
           <button type="button" class="hub-console-tab" onclick="switchHeroPreview('batch', this)">Batch API</button>
           <button type="button" class="hub-console-tab" onclick="switchHeroPreview('health', this)">Live Health</button>
         </div>
-        <a href="/status" class="badge <?= ($overall === 'operational' && !$maint) ? 'badge-success' : 'badge-warning' ?>" style="text-decoration: none;">
+        <a href="<?= e(status_origin()) ?>" class="badge <?= ($overall === 'operational' && !$maint) ? 'badge-success' : 'badge-warning' ?>" style="text-decoration: none;">
           <?= $maint ? 'Maintenance' : ucfirst(str_replace('_', ' ', $overall)) ?>
         </a>
       </div>
@@ -472,7 +472,7 @@ render_hub_start('Verification Infrastructure & Checkers Suite', $ctx, '/');
     <details>
       <summary>Where can I monitor platform uptime or open a support ticket?</summary>
       <p>
-        Live component availability and daily uptime bars are always public at <a href="/status">richxguyy.com/status</a>. Signed-in workspace users can open and track support tickets directly inside <a href="<?= e($wsUrl . '/tickets') ?>">Support Tickets</a>.
+        Live component availability and daily uptime bars are always public at <a href="<?= e(status_origin()) ?>">status.richxguyy.com</a>. Signed-in workspace users can open and track support tickets directly inside <a href="<?= e($wsUrl . '/tickets') ?>">Support Tickets</a>.
       </p>
     </details>
   </div>

@@ -7,11 +7,13 @@ $uStat = $ctx['userStatus'] ?? [];
 $auth = $ctx['auth'];
 $isLoggedIn = $auth !== null;
 $isAdmin = !empty($auth['isAdmin']);
+$selfStatusPath = is_status_host() ? '/' : '/status';
+$statusBrandName = (is_hub_host() || is_status_host()) ? 'The Blaze Checkers Hub' : (string)($ctx['brand']['appName'] ?? 'WS CHECKER');
 
 if ($isAdmin && is_post()) {
     if (!verify_post_csrf()) {
         set_flash('Security token mismatch.', 'error');
-        redirect('/status');
+        redirect($selfStatusPath);
     }
     $act = trim((string)($_POST['action'] ?? ''));
 
@@ -26,7 +28,7 @@ if ($isAdmin && is_post()) {
         ], false, 6);
         $err = (string)($r['data']['error'] ?? $r['error'] ?? 'Could not create incident.');
         set_flash($r['ok'] ? 'Incident published to status page.' : $err, $r['ok'] ? 'success' : 'error');
-        redirect('/status');
+        redirect($selfStatusPath);
     }
 
     if ($act === 'update_incident') {
@@ -39,7 +41,7 @@ if ($isAdmin && is_post()) {
             $err = (string)($r['data']['error'] ?? $r['error'] ?? 'Could not update incident.');
             set_flash($r['ok'] ? 'Incident update posted.' : $err, $r['ok'] ? 'success' : 'error');
         }
-        redirect('/status');
+        redirect($selfStatusPath);
     }
 
     if ($act === 'delete_incident') {
@@ -48,7 +50,7 @@ if ($isAdmin && is_post()) {
             $r = api_request('DELETE', '/api/admin/incidents/' . rawurlencode($incId), null, false, 6);
             set_flash($r['ok'] ? 'Incident removed.' : 'Could not delete incident.', $r['ok'] ? 'success' : 'error');
         }
-        redirect('/status');
+        redirect($selfStatusPath);
     }
 }
 
@@ -121,7 +123,7 @@ $incLabels = [
 
 $compNamesMap = ['web' => 'Web App', 'api' => 'API Engine', 'db' => 'Database', 'nodes' => 'WA Nodes'];
 
-if (is_hub_host()) {
+if (is_hub_host() || is_status_host()) {
     render_hub_start('System Status', $ctx, '/status');
 } else {
     render_public_start('System Status', $ctx, '/status');
@@ -132,20 +134,20 @@ if (is_hub_host()) {
   <!-- Status Top Header (Arena Style) -->
   <div class="status-headbar">
     <div class="status-head-left">
-      <img src="<?= e(brand_logo_src($ctx['brand'])) ?>" alt="<?= e($ctx['brand']['appName']) ?>" class="status-head-logo">
+      <img src="<?= e(brand_logo_src($ctx['brand'])) ?>" alt="<?= e($statusBrandName) ?>" class="status-head-logo">
       <div>
-        <h1 class="status-head-title"><?= e($ctx['brand']['appName']) ?> Status</h1>
+        <h1 class="status-head-title"><?= e($statusBrandName) ?> Status</h1>
         <div class="status-head-sub">Last checked <?= time_local($checkedAt, 'short-tz') ?></div>
       </div>
     </div>
     <div class="status-head-actions">
-      <a href="/status" class="btn btn-secondary btn-sm"><?= icon('refresh') ?> Refresh</a>
+      <a href="<?= e($selfStatusPath) ?>" class="btn btn-secondary btn-sm"><?= icon('refresh') ?> Refresh</a>
       <?php if ($isAdmin): ?>
         <button type="button" class="btn btn-primary btn-sm" onclick="toggleIncDrawer()">Report Incident</button>
       <?php elseif ($isLoggedIn): ?>
-        <a href="/tickets" class="btn btn-ghost btn-sm"><?= icon('ticket') ?> Support</a>
+        <a href="<?= e(ws_checker_origin() . '/tickets') ?>" class="btn btn-ghost btn-sm"><?= icon('ticket') ?> Support</a>
       <?php else: ?>
-        <a href="/login" class="btn btn-primary btn-sm">Sign In</a>
+        <a href="<?= e(ws_checker_origin() . '/login') ?>" class="btn btn-primary btn-sm">Sign In</a>
       <?php endif; ?>
     </div>
   </div>
@@ -158,7 +160,7 @@ if (is_hub_host()) {
         <button type="button" class="btn btn-ghost btn-sm" onclick="toggleIncDrawer()">Close</button>
       </div>
       <div class="arena-card-body">
-        <form method="POST" action="/status" style="display: grid; gap: 12px;">
+        <form method="POST" action="<?= e($selfStatusPath) ?>" style="display: grid; gap: 12px;">
           <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
           <input type="hidden" name="action" value="create_incident">
           <div class="form-row">
@@ -397,7 +399,7 @@ if (is_hub_host()) {
             <?php if ($isAdmin && $incId !== ''): ?>
               <div style="margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
                 <?php if ($incSt !== 'resolved'): ?>
-                  <form method="POST" action="/status" class="inline-form" style="flex: 1 1 320px;">
+                  <form method="POST" action="<?= e($selfStatusPath) ?>" class="inline-form" style="flex: 1 1 320px;">
                     <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="action" value="update_incident">
                     <input type="hidden" name="incidentId" value="<?= e($incId) ?>">
@@ -410,7 +412,7 @@ if (is_hub_host()) {
                     <button type="submit" class="btn btn-primary btn-sm">Update</button>
                   </form>
                 <?php endif; ?>
-                <form method="POST" action="/status" style="margin-left: auto;">
+                <form method="POST" action="<?= e($selfStatusPath) ?>" style="margin-left: auto;">
                   <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
                   <input type="hidden" name="action" value="delete_incident">
                   <input type="hidden" name="incidentId" value="<?= e($incId) ?>">
@@ -658,7 +660,7 @@ if (is_hub_host()) {
 })();
 </script>
 <?php
-if (is_hub_host()) {
+if (is_hub_host() || is_status_host()) {
     render_hub_end($ctx);
 } else {
     render_public_end($ctx);

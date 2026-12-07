@@ -19,7 +19,7 @@ const {
     banUser, unbanUser, addAdmin, removeAdmin, addOwner, removeOwner,
     getStats, makeApiKey, generateApiKey, getUidByApiKey, 
     setMaintenance, createVoucher, redeemVoucher, storageInfo, restoreDatabase,
-    findUserByLogin, parseUid, resolveUser, generateWebPass, verifyUserPassword, registerWebUser, changeUserPassword
+    findUserByLogin, parseUid, resolveEffectiveUid, resolveUser, generateWebPass, verifyUserPassword, registerWebUser, changeUserPassword
 } = require("./database");
 
 const { warmupNodes, deleteSession, startSession, requestPairingCode, listUserSessions, listAllSessions } = require("./whatsapp");
@@ -134,8 +134,13 @@ function startServer() {
         if (_db.meta && typeof _db.meta.webSessions === "object") {
             for (const uid of Object.keys(_db.meta.webSessions)) {
                 const arr = _db.meta.webSessions[uid];
-                if (Array.isArray(arr)) deviceSessions.set(Number(uid), arr);
+                const effUid = resolveEffectiveUid(_db, uid) || Number(uid);
+                if (Array.isArray(arr) && effUid) deviceSessions.set(effUid, arr);
             }
+        }
+        for (const sid of Object.keys(state.sessions || {})) {
+            const effOwner = resolveEffectiveUid(_db, state.sessions[sid]?.owner);
+            if (effOwner) state.sessions[sid].owner = effOwner;
         }
     } catch (_) {}
     function persistDeviceSessions(uid) {
@@ -160,8 +165,9 @@ function startServer() {
             const payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
             if (!payload.uid || payload.exp < Date.now() || (payload.sid && revokedSids.has(payload.sid))) return null;
             const db = getDB();
-            if (!db.users[Number(payload.uid)] || db.users[Number(payload.uid)]?.banned) return null;
-            return { uid: Number(payload.uid), sid: payload.sid };
+            const uid = resolveEffectiveUid(db, payload.uid);
+            if (!uid || !db.users[uid] || db.users[uid]?.banned) return null;
+            return { uid, sid: payload.sid };
         } catch (_) { return null; }
     }
     function parseCookies(req) {
@@ -1086,8 +1092,44 @@ function startServer() {
     app.get("/api/admin/user/:uid", requireAdmin, (req, res) => {
         const resolved = resolveAdminTarget(res, req.params.uid);
         if (!resolved) return;
+        const id = resolved.uid;
         const db = ensureFeatureDB(getDB());
-        res.json({ ok: true, uid: resolved.uid, user: resolved.user, history: db.history[resolved.uid] || [] });
+        const u = resolved.user;
+        const roles = {
+            isOwner: isOwner(id),
+            isAdmin: isAdmin(id),
+            isVIP: isVIP(id),
+            isPro: isSub(id),
+            isBanned: isBanned(id),
+        };
+        const waSessions = listUserSessions(id);
+        const tickets = (db.meta.tickets || [])
+            .filter(t => Number(t.uid) === id)
+            .sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)))
+            .slice(0, 15)
+            .map(t => ({ id: t.id, subject: t.subject, category: t.category, status: t.status, createdAt: t.createdAt, updatedAt: t.updatedAt }));
+        const devices = deviceSessions.get(id) || db.meta?.webSessions?.[String(id)] || [];
+        const recentAudit = (db.meta.auditLogs || [])
+            .filter(a => Number(a.actor) === id || String(a.target) === String(id))
+            .slice(0, 15);
+        const recentHistory = (db.history[id] || []).slice(0, 20);
+        const safeUser = {
+            ...u,
+            hasPassword: !!(u.passwordHash || u.web_pass),
+            passwordHash: undefined,
+            web_pass: undefined,
+        };
+        res.json({
+            ok: true,
+            uid: id,
+            user: safeUser,
+            roles,
+            history: recentHistory,
+            waSessions,
+            tickets,
+            devices,
+            recentAudit,
+        });
     });
     app.post("/api/admin/user/:uid/notes", requireAdmin, (req, res) => {
         const resolved = resolveAdminTarget(res, req.params.uid);
@@ -1100,6 +1142,19 @@ function startServer() {
         u.notes.unshift({ id: Date.now(), admin: req.user.uid, text, ts: new Date().toISOString() });
         saveDB(db);
         audit(req.user.uid, "admin_note", resolved.uid, { text });
+        res.json({ ok: true, uid: resolved.uid, notes: u.notes });
+    });
+    app.delete("/api/admin/user/:uid/notes/:noteId", requireAdmin, (req, res) => {
+        const resolved = resolveAdminTarget(res, req.params.uid);
+        if (!resolved) return;
+        const feat = userFeature(resolved.uid);
+        if (!feat) return res.status(404).json({ ok: false, error: "User not found." });
+        const { db, u } = feat;
+        const before = u.notes.length;
+        u.notes = u.notes.filter(n => String(n.id) !== String(req.params.noteId));
+        if (u.notes.length === before) return res.status(404).json({ ok: false, error: "Note not found." });
+        saveDB(db);
+        audit(req.user.uid, "admin_note_delete", resolved.uid, { noteId: req.params.noteId });
         res.json({ ok: true, uid: resolved.uid, notes: u.notes });
     });
     app.post("/api/admin/user/:uid/reset-pass", requireAdmin, (req, res) => {
@@ -1116,11 +1171,41 @@ function startServer() {
         const feat = userFeature(resolved.uid);
         if (!feat) return res.status(404).json({ ok: false, error: "User not found." });
         const { db, u } = feat;
+        const amt = Number(req.body.amount);
+        if (!Number.isFinite(amt) || amt < 0) return res.status(400).json({ ok: false, error: "Valid payment amount is required." });
+        const currency = String(req.body.currency || "USD").trim().slice(0, 8).toUpperCase() || "USD";
+        const method = String(req.body.method || "manual").trim().slice(0, 32) || "manual";
+        const note = String(req.body.note || "").trim().slice(0, 200);
         if (!u.payments) u.payments = [];
-        u.payments.unshift({ id: Date.now(), amount: req.body.amount || 0, method: req.body.method || "manual", note: req.body.note || "", ts: new Date().toISOString(), admin: req.user.uid });
+        u.payments.unshift({ id: Date.now(), amount: amt, currency, method, note, ts: new Date().toISOString(), admin: req.user.uid });
         saveDB(db);
-        audit(req.user.uid, "payment_record", resolved.uid, { amount: req.body.amount });
+        audit(req.user.uid, "payment_record", resolved.uid, { amount: amt, currency, method });
         res.json({ ok: true, uid: resolved.uid, payments: u.payments });
+    });
+    app.post("/api/admin/user/:uid/revoke-keys", requireAdmin, (req, res) => {
+        const resolved = resolveAdminTarget(res, req.params.uid);
+        if (!resolved) return;
+        const feat = userFeature(resolved.uid);
+        if (!feat) return res.status(404).json({ ok: false, error: "User not found." });
+        const { db, u } = feat;
+        u.apiKey = null;
+        u.apiKeys = (u.apiKeys || []).map(k => ({ ...k, active: false }));
+        saveDB(db);
+        audit(req.user.uid, "admin_revoke_keys", resolved.uid);
+        res.json({ ok: true, uid: resolved.uid });
+    });
+    app.post("/api/admin/user/:uid/logout-devices", requireAdmin, (req, res) => {
+        const resolved = resolveAdminTarget(res, req.params.uid);
+        if (!resolved) return;
+        const id = resolved.uid;
+        const list = deviceSessions.get(id) || [];
+        for (const d of list) {
+            if (d?.sid) revokedSids.add(d.sid);
+        }
+        deviceSessions.set(id, []);
+        persistDeviceSessions(id);
+        audit(req.user.uid, "admin_force_logout", id, { revoked: list.length });
+        res.json({ ok: true, uid: id, revoked: list.length });
     });
     app.post("/api/admin/user/:uid/ban-toggle", requireAdmin, (req, res) => {
         const resolved = resolveAdminTarget(res, req.params.uid);

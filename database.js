@@ -106,12 +106,112 @@ function repairDB(db) {
     for (const oid of db.owners) {
         if (!db.admins.includes(oid)) { db.admins.push(oid); changed = true; }
     }
-    let maxWebUid = Math.max(100000, parseUid(db.meta.lastUid) || 100000);
-    for (const k of Object.keys(db.users)) {
-        const n = Number(k);
-        if (n >= 100000 && n < 10000000 && n > maxWebUid) maxWebUid = n;
+    if (!db.meta.uidAliases || typeof db.meta.uidAliases !== "object") { db.meta.uidAliases = {}; changed = true; }
+    if (!Array.isArray(db.meta.retiredUids)) { db.meta.retiredUids = []; changed = true; }
+    if (!db.meta.uid8MigratedV1) {
+        db.meta.uid8MigratedV1 = true;
+        changed = true;
+        const moveMap = {};
+        for (const k of Object.keys(db.users)) {
+            const oldUid = parseUid(k);
+            if (!oldUid || oldUid === primaryOwner || oldUid >= 10000000) continue;
+            const newUid = nextUserId(db);
+            moveMap[oldUid] = newUid;
+            const userCopy = { ...db.users[k], id: newUid, legacyUid: oldUid };
+            delete db.users[k];
+            db.users[newUid] = userCopy;
+            db.meta.uidAliases[String(oldUid)] = newUid;
+            if (!db.meta.retiredUids.includes(oldUid)) db.meta.retiredUids.push(oldUid);
+        }
+        const replaceUidArr = (arr) => {
+            if (!Array.isArray(arr)) return [];
+            const seen = new Set();
+            const out = [];
+            for (const x of arr) {
+                const mapped = moveMap[Number(x)] || parseUid(x);
+                if (mapped && !seen.has(mapped)) { seen.add(mapped); out.push(mapped); }
+            }
+            return out;
+        };
+        for (const key of ["owners", "admins", "subscribers", "vips", "banned"]) {
+            db[key] = replaceUidArr(db[key]);
+        }
+        for (const u of Object.values(db.users)) {
+            if (!u) continue;
+            if (Array.isArray(u.notes)) {
+                for (const n of u.notes) {
+                    if (n && moveMap[Number(n.admin)]) n.admin = moveMap[Number(n.admin)];
+                }
+            }
+            if (Array.isArray(u.payments)) {
+                for (const p of u.payments) {
+                    if (p && moveMap[Number(p.admin)]) p.admin = moveMap[Number(p.admin)];
+                }
+            }
+        }
+        if (db.history && typeof db.history === "object") {
+            for (const [oldStr, newUid] of Object.entries(moveMap)) {
+                if (db.history[oldStr] !== undefined) {
+                    db.history[newUid] = db.history[oldStr];
+                    delete db.history[oldStr];
+                }
+            }
+        }
+        if (db.sessionMeta && typeof db.sessionMeta === "object") {
+            for (const meta of Object.values(db.sessionMeta)) {
+                if (meta && moveMap[Number(meta.owner)]) meta.owner = moveMap[Number(meta.owner)];
+            }
+        }
+        if (db.vouchers && typeof db.vouchers === "object") {
+            for (const v of Object.values(db.vouchers)) {
+                if (v && Array.isArray(v.usedBy)) v.usedBy = replaceUidArr(v.usedBy);
+            }
+        }
+        if (Array.isArray(db.meta.tickets)) {
+            for (const t of db.meta.tickets) {
+                if (!t) continue;
+                if (moveMap[Number(t.uid)]) t.uid = moveMap[Number(t.uid)];
+                if (Array.isArray(t.messages)) {
+                    for (const m of t.messages) {
+                        if (m && moveMap[Number(m.authorUid)]) m.authorUid = moveMap[Number(m.authorUid)];
+                    }
+                }
+            }
+        }
+        for (const mapKey of ["webhookLogs", "webSessions"]) {
+            const m = db.meta[mapKey];
+            if (m && typeof m === "object") {
+                for (const [oldStr, newUid] of Object.entries(moveMap)) {
+                    if (m[oldStr] !== undefined) {
+                        m[String(newUid)] = m[oldStr];
+                        delete m[oldStr];
+                    }
+                }
+            }
+        }
+        if (db.meta.shares && typeof db.meta.shares === "object") {
+            for (const sh of Object.values(db.meta.shares)) {
+                if (sh && moveMap[Number(sh.uid)]) sh.uid = moveMap[Number(sh.uid)];
+            }
+        }
+        if (Array.isArray(db.meta.auditLogs)) {
+            for (const a of db.meta.auditLogs) {
+                if (!a) continue;
+                if (moveMap[Number(a.actor)]) a.actor = moveMap[Number(a.actor)];
+                if (moveMap[Number(a.target)]) a.target = String(moveMap[Number(a.target)]);
+            }
+        }
+        try {
+            const jobDir = path.join(config.DATA_ROOT, "job_state");
+            if (fs.existsSync(jobDir)) {
+                for (const [oldStr, newUid] of Object.entries(moveMap)) {
+                    const src = path.join(jobDir, `${oldStr}.json`);
+                    const dst = path.join(jobDir, `${newUid}.json`);
+                    if (fs.existsSync(src) && !fs.existsSync(dst)) fs.renameSync(src, dst);
+                }
+            }
+        } catch (_) {}
     }
-    if (Number(db.meta.lastUid) !== maxWebUid) { db.meta.lastUid = maxWebUid; changed = true; }
 
     // Auto-Expire PRO Users
     const subsBefore = db.subscribers.length;
@@ -668,11 +768,20 @@ function verifyUserPassword(user, inputPassword) {
     return false;
 }
 
+function resolveEffectiveUid(db, rawUid) {
+    const uid = parseUid(rawUid);
+    if (!uid) return null;
+    if (db?.users?.[uid]) return uid;
+    const aliased = parseUid(db?.meta?.uidAliases?.[String(uid)]);
+    if (aliased && db?.users?.[aliased]) return aliased;
+    return null;
+}
+
 function findUserByLogin(identifier) {
     const db = getDB();
     const raw = String(identifier || "").trim();
     if (!raw) return null;
-    const uid = parseUid(raw);
+    const uid = resolveEffectiveUid(db, raw);
     if (uid && db.users[uid]) {
         return db.users[uid];
     }
@@ -692,16 +801,16 @@ function resolveUser(identifier) {
 }
 
 function nextUserId(db) {
-    let maxId = Math.max(100000, parseUid(db?.meta?.lastUid) || 100000);
-    for (const k of Object.keys(db.users || {})) {
-        const n = parseUid(k);
-        if (n && n >= 100000 && n < 10000000 && n > maxId) maxId = n;
+    const retired = new Set((db?.meta?.retiredUids || []).map(Number));
+    const aliases = db?.meta?.uidAliases || {};
+    for (let i = 0; i < 200; i++) {
+        const candidate = crypto.randomInt(10000000, 100000000);
+        if (db?.users?.[candidate] || retired.has(candidate) || aliases[String(candidate)]) continue;
+        if (!db.meta) db.meta = {};
+        db.meta.lastUid = candidate;
+        return candidate;
     }
-    while (db.users && db.users[maxId + 1]) maxId++;
-    const nextId = maxId + 1;
-    if (!db.meta) db.meta = {};
-    db.meta.lastUid = nextId;
-    return nextId;
+    return crypto.randomInt(10000000, 100000000);
 }
 
 function registerWebUser({ username, password, name = "", email = "" }) {
@@ -863,6 +972,6 @@ module.exports = {
     makeApiKey, generateApiKey, getUidByApiKey, setWebhook, setUserLang, getUserLang,
     setMaintenance, saveSessionMeta, deleteSessionMeta, generateWebPass, verifyWebPass, getStats,
     ensureUserRow, extendPlanStack, revokePlanDays, openSupport, isSupportOpen, closeSupport,
-    hashUserPassword, verifyUserPassword, findUserByLogin, parseUid, resolveUser, registerWebUser, changeUserPassword, ensureOwnerAccount,
+    hashUserPassword, verifyUserPassword, findUserByLogin, parseUid, resolveEffectiveUid, resolveUser, registerWebUser, changeUserPassword, ensureOwnerAccount,
     initDB, syncDB, dbBackend, storageInfo, warnStorageIfEphemeral, restoreDatabase
 };

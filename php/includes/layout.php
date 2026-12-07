@@ -77,7 +77,7 @@ function render_head(string $title, array $brand): void
     $accent = sanitize_hex_color($brand['primaryColor'] ?? '#16a34a', '#16a34a');
     $appName = (string)($brand['appName'] ?? 'WS CHECKER');
     $csrf = csrf_token();
-    $ver = '202612078';
+    $ver = '202612079';
     ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">

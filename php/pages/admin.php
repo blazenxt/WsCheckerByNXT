@@ -105,6 +105,57 @@ if (is_post()) {
         redirect('/admin?inspect=' . rawurlencode($resolvedUid));
     }
 
+    if ($action === 'delete_note') {
+        $targetUid = trim((string)($_POST['targetUid'] ?? ''));
+        $noteId = trim((string)($_POST['noteId'] ?? ''));
+        $resolvedUid = $targetUid;
+        if ($targetUid !== '' && $noteId !== '') {
+            $r = api_request('DELETE', '/api/admin/user/' . rawurlencode($targetUid) . '/notes/' . rawurlencode($noteId), null, false, 6);
+            if (!empty($r['data']['uid'])) $resolvedUid = (string)$r['data']['uid'];
+            set_flash($r['ok'] ? 'Admin note removed.' : (string)($r['data']['error'] ?? $r['error'] ?? 'Failed to delete note.'), $r['ok'] ? 'success' : 'error');
+        }
+        redirect('/admin?inspect=' . rawurlencode($resolvedUid) . '&tab=notes');
+    }
+
+    if ($action === 'add_payment') {
+        $targetUid = trim((string)($_POST['targetUid'] ?? ''));
+        $resolvedUid = $targetUid;
+        if ($targetUid !== '') {
+            $r = api_request('POST', '/api/admin/user/' . rawurlencode($targetUid) . '/payment', [
+                'amount' => (float)($_POST['amount'] ?? 0),
+                'currency' => trim((string)($_POST['currency'] ?? 'USD')),
+                'method' => trim((string)($_POST['method'] ?? 'manual')),
+                'note' => trim((string)($_POST['note'] ?? '')),
+            ], false, 6);
+            if (!empty($r['data']['uid'])) $resolvedUid = (string)$r['data']['uid'];
+            set_flash($r['ok'] ? 'Payment recorded cleanly.' : (string)($r['data']['error'] ?? $r['error'] ?? 'Failed to record payment.'), $r['ok'] ? 'success' : 'error');
+        }
+        redirect('/admin?inspect=' . rawurlencode($resolvedUid) . '&tab=payments');
+    }
+
+    if ($action === 'revoke_keys') {
+        $targetUid = trim((string)($_POST['targetUid'] ?? ''));
+        $resolvedUid = $targetUid;
+        if ($targetUid !== '') {
+            $r = api_request('POST', '/api/admin/user/' . rawurlencode($targetUid) . '/revoke-keys', [], false, 6);
+            if (!empty($r['data']['uid'])) $resolvedUid = (string)$r['data']['uid'];
+            set_flash($r['ok'] ? 'All API keys revoked for #' . $resolvedUid . '.' : (string)($r['data']['error'] ?? $r['error'] ?? 'Revoke failed.'), $r['ok'] ? 'success' : 'error');
+        }
+        redirect('/admin?inspect=' . rawurlencode($resolvedUid));
+    }
+
+    if ($action === 'force_logout') {
+        $targetUid = trim((string)($_POST['targetUid'] ?? ''));
+        $resolvedUid = $targetUid;
+        if ($targetUid !== '') {
+            $r = api_request('POST', '/api/admin/user/' . rawurlencode($targetUid) . '/logout-devices', [], false, 6);
+            if (!empty($r['data']['uid'])) $resolvedUid = (string)$r['data']['uid'];
+            $cnt = (int)($r['data']['revoked'] ?? 0);
+            set_flash($r['ok'] ? "Signed out {$cnt} active device session(s)." : (string)($r['data']['error'] ?? $r['error'] ?? 'Force logout failed.'), $r['ok'] ? 'success' : 'error');
+        }
+        redirect('/admin?inspect=' . rawurlencode($resolvedUid) . '&tab=nodes');
+    }
+
     if ($action === 'backup_now' && $isOwner) {
         $r = api_request('POST', '/api/admin/backup-encrypted', [], false, 15);
         set_flash($r['ok'] ? 'Encrypted DB backup saved: ' . (string)($r['data']['file'] ?? '') : 'Backup failed.', $r['ok'] ? 'success' : 'error');
@@ -364,7 +415,7 @@ render_app_start('Admin Console', '/admin', $ctx);
       <div class="form-row">
         <div class="form-group">
           <label class="form-label" for="act-uid">Target UID / @Username / Email</label>
-          <input class="input mono" id="act-uid" name="targetUid" value="<?= e($inspectUid) ?>" placeholder="e.g. 100005, @hussein, or email" required>
+          <input class="input mono" id="act-uid" name="targetUid" value="<?= e($inspectUid) ?>" placeholder="e.g. 48291047, @hussein, or email" required>
         </div>
         <div class="form-group">
           <label class="form-label" for="act-days">Duration (Days)</label>
@@ -415,66 +466,252 @@ render_app_start('Admin Console', '/admin', $ctx);
     </div>
   </div>
 
-  <!-- Inspect User -->
+  <!-- Inspect User CRM -->
   <div class="card">
     <div class="card-header">
       <div>
-        <h2 class="card-title">Inspect User &amp; Notes</h2>
-        <p class="card-subtitle">Look up any user by UID, @username, or email</p>
+        <h2 class="card-title">Inspect User &amp; CRM</h2>
+        <p class="card-subtitle">Type any 8-digit UID, @username, name, or email</p>
       </div>
     </div>
 
-    <form method="GET" action="/admin" class="inline-form" style="margin-bottom: 14px;">
-      <input type="text" name="inspect" class="input mono inline-stretch" value="<?= e($inspectUid) ?>" placeholder="UID, @username, or email...">
-      <button type="submit" class="btn btn-secondary btn-sm">Inspect</button>
-    </form>
+    <div class="crm-search-wrap">
+      <form method="GET" action="/admin" class="inline-form">
+        <input type="text" id="inspect-search-input" name="inspect" class="input mono inline-stretch" value="<?= e($inspectUid) ?>" placeholder="Search UID, @username, name, or email..." autocomplete="off">
+        <button type="submit" class="btn btn-secondary btn-sm">Inspect</button>
+      </form>
+      <div id="inspect-suggest" class="crm-suggest hidden" role="listbox" aria-label="Matching users"></div>
+    </div>
 
     <?php if ($inspectData && !empty($inspectData['user'])):
       $iu = $inspectData['user'];
+      $iuRoles = is_array($inspectData['roles'] ?? null) ? $inspectData['roles'] : [];
+      $iuNotes = is_array($iu['notes'] ?? null) ? $iu['notes'] : [];
+      $iuPays = is_array($iu['payments'] ?? null) ? $iu['payments'] : [];
+      $iuHist = is_array($inspectData['history'] ?? null) ? $inspectData['history'] : [];
+      $iuWa = is_array($inspectData['waSessions'] ?? null) ? $inspectData['waSessions'] : [];
+      $iuDevices = is_array($inspectData['devices'] ?? null) ? $inspectData['devices'] : [];
+      $iuTickets = is_array($inspectData['tickets'] ?? null) ? $inspectData['tickets'] : [];
+      $iuAudit = is_array($inspectData['recentAudit'] ?? null) ? $inspectData['recentAudit'] : [];
+      $waOnlineCount = count(array_filter($iuWa, static fn($s) => ($s['status'] ?? '') === 'Connected'));
+      $activeTab = (string)($_GET['tab'] ?? 'notes');
+      if (!in_array($activeTab, ['notes', 'payments', 'history', 'nodes'], true)) $activeTab = 'notes';
+      $iuIsTargetOwner = !empty($iuRoles['isOwner']);
+      $roleTag = !empty($iuRoles['isOwner']) ? 'Owner' : (!empty($iuRoles['isAdmin']) ? 'Admin' : (!empty($iuRoles['isVIP']) ? 'VIP' : (!empty($iuRoles['isPro']) ? 'PRO' : 'Free')));
+      $roleCls = !empty($iuRoles['isOwner']) || !empty($iuRoles['isAdmin']) ? 'badge-danger' : (!empty($iuRoles['isVIP']) ? 'badge-warning' : (!empty($iuRoles['isPro']) ? 'badge-success' : ''));
     ?>
       <div style="padding: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); margin-bottom: 12px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <div><strong><?= e($iu['name'] ?: $iu['username']) ?></strong> <span class="mono muted">@<?= e($iu['username'] ?? '') ?> (#<?= e((string)$iu['id']) ?>)</span></div>
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap;">
+          <div style="min-width: 0;">
+            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+              <strong style="font-size: 15px;"><?= e($iu['name'] ?: $iu['username']) ?></strong>
+              <span class="mono muted small">@<?= e($iu['username'] ?? '') ?></span>
+              <button type="button" class="badge mono" style="cursor: pointer;" onclick="window.copyText('<?= e((string)$iu['id']) ?>')" title="Copy UID">#<?= e((string)$iu['id']) ?> <?= icon('copy') ?></button>
+              <span class="badge <?= e($roleCls) ?>"><?= e($roleTag) ?></span>
+              <?php if (!empty($iu['banned'])): ?><span class="badge badge-danger">Banned</span><?php endif; ?>
+            </div>
+            <div class="small muted" style="margin-top: 4px; word-break: break-word;">
+              <?php if (!empty($iu['email'])): ?>Email: <strong><?= e($iu['email']) ?></strong> &middot; <?php endif; ?>
+              <?php if (!empty($iu['joinedAt'])): ?>Joined: <?= time_local($iu['joinedAt'], 'date') ?><?php endif; ?>
+              <?php if (!empty($iu['legacyUid'])): ?> &middot; Prev UID: <span class="mono">#<?= e((string)$iu['legacyUid']) ?></span><?php endif; ?>
+            </div>
+          </div>
+        </div>
+
+        <div class="crm-stats">
+          <div class="crm-stat">
+            <div class="crm-stat-label">Plan &amp; Expiry</div>
+            <div class="crm-stat-val"><?= e(fmt_expiry($iu)) ?></div>
+          </div>
+          <div class="crm-stat">
+            <div class="crm-stat-label">Checks Run</div>
+            <div class="crm-stat-val mono"><?= number_format((int)($iu['count'] ?? 0)) ?></div>
+          </div>
+          <div class="crm-stat">
+            <div class="crm-stat-label">WA Nodes</div>
+            <div class="crm-stat-val mono"><?= $waOnlineCount ?> / <?= count($iuWa) ?> online</div>
+          </div>
+          <div class="crm-stat">
+            <div class="crm-stat-label">API Key</div>
+            <div class="crm-stat-val mono"><?= !empty($iu['apiKey']) ? 'BLAZE Active' : 'None' ?><?= !empty($iu['apiKeys']) ? ' (+' . count($iu['apiKeys']) . ')' : '' ?></div>
+          </div>
+          <div class="crm-stat">
+            <div class="crm-stat-label">Saved Lists / Webhook</div>
+            <div class="crm-stat-val"><?= count($iu['savedLists'] ?? []) ?> lists &middot; <?= !empty($iu['webhookUrl']) ? 'Webhook On' : 'No Webhook' ?></div>
+          </div>
+          <div class="crm-stat">
+            <div class="crm-stat-label">Tickets / Devices</div>
+            <div class="crm-stat-val mono"><?= count($iuTickets) ?> tickets &middot; <?= count($iuDevices) ?> web</div>
+          </div>
+        </div>
+
+        <div class="crm-actions">
           <form method="POST" action="/admin" style="display: inline;">
             <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
             <input type="hidden" name="action" value="reset_pass">
             <input type="hidden" name="targetUid" value="<?= e((string)$iu['id']) ?>">
-            <button type="submit" class="btn btn-ghost btn-sm">Reset Web Pass</button>
+            <button type="submit" class="btn btn-secondary btn-sm">Reset Web Pass</button>
           </form>
-        </div>
-        <div class="small muted" style="margin-top: 6px; word-break: break-word;">
-          <?php if (!empty($iu['email'])): ?>
-            Email: <strong><?= e($iu['email']) ?></strong> &middot;
+          <form method="POST" action="/admin" style="display: inline;">
+            <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="action" value="revoke_keys">
+            <input type="hidden" name="targetUid" value="<?= e((string)$iu['id']) ?>">
+            <button type="submit" class="btn btn-ghost btn-sm">Revoke API Keys</button>
+          </form>
+          <form method="POST" action="/admin" style="display: inline;">
+            <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="action" value="force_logout">
+            <input type="hidden" name="targetUid" value="<?= e((string)$iu['id']) ?>">
+            <button type="submit" class="btn btn-ghost btn-sm">Force Logout</button>
+          </form>
+          <?php if (!$iuIsTargetOwner): ?>
+            <form method="POST" action="/admin" style="display: inline;">
+              <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+              <input type="hidden" name="action" value="user_action">
+              <input type="hidden" name="targetUid" value="<?= e((string)$iu['id']) ?>">
+              <input type="hidden" name="days" value="30">
+              <button type="submit" name="userAct" value="add_sub" class="btn btn-primary btn-sm">+30d PRO</button>
+              <button type="submit" name="userAct" value="add_vip" class="btn btn-amber btn-sm">+30d VIP</button>
+              <button type="submit" name="userAct" value="<?= !empty($iu['banned']) ? 'unban' : 'ban' ?>" class="btn <?= !empty($iu['banned']) ? 'btn-secondary' : 'btn-danger' ?> btn-sm"><?= !empty($iu['banned']) ? 'Unban' : 'Ban' ?></button>
+            </form>
           <?php endif; ?>
-          Tier: <strong><?= e(fmt_expiry($iu)) ?></strong> &middot;
-          Checks: <strong class="mono"><?= (int)($iu['count'] ?? 0) ?></strong> &middot;
-          Banned: <strong><?= !empty($iu['banned']) ? 'YES' : 'No' ?></strong> &middot;
-          Notes: <?= count($iu['notes'] ?? []) ?>
         </div>
       </div>
 
-      <form method="POST" action="/admin" class="inline-form" style="margin-bottom: 12px;">
-        <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
-        <input type="hidden" name="action" value="add_note">
-        <input type="hidden" name="targetUid" value="<?= e((string)$iu['id']) ?>">
-        <input type="text" name="text" class="input inline-stretch" placeholder="Add internal admin note..." required>
-        <button type="submit" class="btn btn-primary btn-sm">Add Note</button>
-      </form>
+      <div class="crm-tabs" role="tablist">
+        <button type="button" class="crm-tab <?= $activeTab === 'notes' ? 'active' : '' ?>" onclick="switchCrmTab('notes', this)">Notes (<?= count($iuNotes) ?>)</button>
+        <button type="button" class="crm-tab <?= $activeTab === 'payments' ? 'active' : '' ?>" onclick="switchCrmTab('payments', this)">Payments (<?= count($iuPays) ?>)</button>
+        <button type="button" class="crm-tab <?= $activeTab === 'history' ? 'active' : '' ?>" onclick="switchCrmTab('history', this)">Scans (<?= count($iuHist) ?>)</button>
+        <button type="button" class="crm-tab <?= $activeTab === 'nodes' ? 'active' : '' ?>" onclick="switchCrmTab('nodes', this)">Nodes &amp; Tickets</button>
+      </div>
 
-      <?php if (!empty($iu['notes'])): ?>
-        <div style="max-height: 150px; overflow-y: auto; display: grid; gap: 6px;">
-          <?php foreach ($iu['notes'] as $note): ?>
-            <div class="small" style="padding: 8px 10px; background: var(--surface-2); border-radius: var(--radius-sm);">
-              <?= e($note['text'] ?? '') ?>
-              <div class="muted" style="font-size: 11px; margin-top: 2px;">By #<?= e((string)($note['admin'] ?? '')) ?> &middot; <?= time_local($note['ts'] ?? null, 'short-tz') ?></div>
+      <!-- Tab: Notes -->
+      <div id="crm-panel-notes" class="crm-panel <?= $activeTab === 'notes' ? 'active' : '' ?>">
+        <form method="POST" action="/admin" class="inline-form" style="margin-bottom: 10px;">
+          <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="action" value="add_note">
+          <input type="hidden" name="targetUid" value="<?= e((string)$iu['id']) ?>">
+          <input type="text" name="text" class="input inline-stretch" placeholder="Add internal admin note..." required>
+          <button type="submit" class="btn btn-primary btn-sm">Add Note</button>
+        </form>
+        <?php if (!empty($iuNotes)): ?>
+          <div class="crm-item-list">
+            <?php foreach ($iuNotes as $note): ?>
+              <div class="crm-item-row" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+                <div style="min-width: 0;">
+                  <div><?= e($note['text'] ?? '') ?></div>
+                  <div class="muted" style="font-size: 11px; margin-top: 2px;">By #<?= e((string)($note['admin'] ?? '')) ?> &middot; <?= time_local($note['ts'] ?? null, 'short-tz') ?></div>
+                </div>
+                <form method="POST" action="/admin">
+                  <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+                  <input type="hidden" name="action" value="delete_note">
+                  <input type="hidden" name="targetUid" value="<?= e((string)$iu['id']) ?>">
+                  <input type="hidden" name="noteId" value="<?= e((string)($note['id'] ?? '')) ?>">
+                  <button type="submit" class="btn btn-ghost btn-sm" title="Delete note" aria-label="Delete note"><?= icon('trash') ?></button>
+                </form>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        <?php else: ?>
+          <div class="small muted">No internal notes recorded for this user.</div>
+        <?php endif; ?>
+      </div>
+
+      <!-- Tab: Payments -->
+      <div id="crm-panel-payments" class="crm-panel <?= $activeTab === 'payments' ? 'active' : '' ?>">
+        <form method="POST" action="/admin" style="margin-bottom: 10px;">
+          <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="action" value="add_payment">
+          <input type="hidden" name="targetUid" value="<?= e((string)$iu['id']) ?>">
+          <div class="crm-pay-grid">
+            <input type="number" step="0.01" min="0" name="amount" class="input mono" placeholder="Amount (e.g. 15)" required>
+            <input type="text" name="currency" class="input mono" value="USD" maxlength="8" required>
+            <select name="method" class="select">
+              <option value="UPI">UPI</option>
+              <option value="Crypto">Crypto / USDT</option>
+              <option value="PayPal">PayPal</option>
+              <option value="Card">Card</option>
+              <option value="Manual" selected>Manual</option>
+            </select>
+          </div>
+          <div class="inline-form">
+            <input type="text" name="note" class="input inline-stretch" placeholder="Txn ID or billing reference note...">
+            <button type="submit" class="btn btn-primary btn-sm">Log Payment</button>
+          </div>
+        </form>
+        <?php if (!empty($iuPays)): ?>
+          <div class="crm-item-list">
+            <?php foreach ($iuPays as $pay): ?>
+              <div class="crm-item-row" style="display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+                <div>
+                  <strong class="mono"><?= e((string)($pay['currency'] ?? 'USD')) ?> <?= e((string)($pay['amount'] ?? 0)) ?></strong>
+                  <span class="badge" style="margin-left: 4px;"><?= e((string)($pay['method'] ?? 'Manual')) ?></span>
+                  <?php if (!empty($pay['note'])): ?><span class="muted"> &middot; <?= e((string)$pay['note']) ?></span><?php endif; ?>
+                </div>
+                <div class="muted" style="font-size: 11px;">By #<?= e((string)($pay['admin'] ?? '')) ?> &middot; <?= time_local($pay['ts'] ?? null, 'short-tz') ?></div>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        <?php else: ?>
+          <div class="small muted">No payments logged yet.</div>
+        <?php endif; ?>
+      </div>
+
+      <!-- Tab: Scan History -->
+      <div id="crm-panel-history" class="crm-panel <?= $activeTab === 'history' ? 'active' : '' ?>">
+        <?php if (!empty($iuHist)): ?>
+          <div class="crm-item-list">
+            <?php foreach (array_slice($iuHist, 0, 12) as $h): ?>
+              <div class="crm-item-row" style="display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+                <div>
+                  <strong class="mono"><?= (int)($h['total'] ?? count($h['numbers'] ?? [])) ?> numbers</strong>
+                  <span class="muted"> &middot; Reg: <?= (int)($h['registered'] ?? $h['reg'] ?? 0) ?> &middot; Unreg: <?= (int)($h['unregistered'] ?? $h['unreg'] ?? 0) ?></span>
+                </div>
+                <div class="muted" style="font-size: 11px;"><?= !empty($h['ts']) ? time_local((string)$h['ts'], 'short-tz') : e((string)($h['date'] ?? '—')) ?></div>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        <?php else: ?>
+          <div class="small muted">No scan history recorded for this user.</div>
+        <?php endif; ?>
+      </div>
+
+      <!-- Tab: Nodes, Devices & Tickets -->
+      <div id="crm-panel-nodes" class="crm-panel <?= $activeTab === 'nodes' ? 'active' : '' ?>">
+        <div class="crm-item-list">
+          <?php if (!empty($iuWa)): foreach ($iuWa as $ws): ?>
+            <div class="crm-item-row" style="display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+              <div><strong class="mono"><?= e((string)($ws['sid'] ?? 'node')) ?></strong> <span class="badge"><?= e(strtoupper((string)($ws['type'] ?? 'private'))) ?></span></div>
+              <span class="badge <?= ($ws['status'] ?? '') === 'Connected' ? 'badge-success' : 'badge-warning' ?>"><?= e((string)($ws['status'] ?? 'Offline')) ?></span>
             </div>
-          <?php endforeach; ?>
+          <?php endforeach; endif; ?>
+
+          <?php if (!empty($iuTickets)): foreach ($iuTickets as $tk): ?>
+            <div class="crm-item-row" style="display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+              <div>
+                <a href="/admin-tickets?id=<?= e(rawurlencode((string)$tk['id'])) ?>" class="mono"><strong><?= e((string)$tk['id']) ?></strong></a>
+                <span> &middot; <?= e((string)($tk['subject'] ?? '')) ?></span>
+              </div>
+              <span class="badge <?= ($tk['status'] ?? '') === 'closed' ? '' : (($tk['status'] ?? '') === 'answered' ? 'badge-success' : 'badge-warning') ?>"><?= e(ucfirst((string)($tk['status'] ?? 'open'))) ?></span>
+            </div>
+          <?php endforeach; endif; ?>
+
+          <?php if (!empty($iuDevices)): foreach ($iuDevices as $dv): ?>
+            <div class="crm-item-row" style="display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+              <div><strong class="mono"><?= e((string)($dv['ip'] ?? 'Unknown IP')) ?></strong> <span class="muted small"><?= e(substr((string)($dv['ua'] ?? ''), 0, 48)) ?></span></div>
+              <div class="muted" style="font-size: 11px;"><?= !empty($dv['lastLogin']) ? time_local((string)$dv['lastLogin'], 'short-tz') : '—' ?></div>
+            </div>
+          <?php endforeach; endif; ?>
+
+          <?php if (empty($iuWa) && empty($iuTickets) && empty($iuDevices)): ?>
+            <div class="small muted">No linked WA nodes, open tickets, or active web sessions.</div>
+          <?php endif; ?>
         </div>
-      <?php endif; ?>
+      </div>
     <?php elseif ($inspectNotFound): ?>
-      <div class="empty-state">No user found matching <span class="mono"><?= e($inspectUid) ?></span>. Try numeric UID, @username, or email.</div>
+      <div class="empty-state">No user found matching <span class="mono"><?= e($inspectUid) ?></span>. Try UID, @username, or email.</div>
     <?php else: ?>
-      <div class="empty-state">Select "Inspect" on any user in the directory below.</div>
+      <div class="empty-state">Select "Inspect" on any user below or type in the search box above.</div>
     <?php endif; ?>
   </div>
 </div>
@@ -535,7 +772,76 @@ render_app_start('Admin Console', '/admin', $ctx);
 </div>
 
 <script>
-const USERS_EXPORT_DATA = <?= json_encode($usersMap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+const USERS_EXPORT_DATA = <?= json_encode(array_map(static fn($u) => [
+    'id' => $u['id'] ?? null,
+    'name' => $u['name'] ?? '',
+    'username' => $u['username'] ?? '',
+    'email' => $u['email'] ?? '',
+    'proExpiry' => $u['proExpiry'] ?? null,
+    'vipExpiry' => $u['vipExpiry'] ?? null,
+    'banned' => !empty($u['banned']),
+], $usersMap), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES) ?>;
+
+function switchCrmTab(name, btn) {
+  document.querySelectorAll('.crm-tab').forEach(function (t) { t.classList.remove('active'); });
+  document.querySelectorAll('.crm-panel').forEach(function (p) { p.classList.remove('active'); });
+  if (btn) btn.classList.add('active');
+  const panel = document.getElementById('crm-panel-' + name);
+  if (panel) panel.classList.add('active');
+}
+
+(function initInspectAutocomplete() {
+  const inp = document.getElementById('inspect-search-input');
+  const box = document.getElementById('inspect-suggest');
+  if (!inp || !box) return;
+  const rows = Object.values(USERS_EXPORT_DATA || {});
+
+  function hideBox() { box.classList.add('hidden'); }
+  function renderSuggest(q) {
+    const clean = (q || '').trim().replace(/^[#@]+/, '').toLowerCase();
+    if (!clean) { hideBox(); return; }
+    const hits = rows.filter(function (u) {
+      return String(u.id || '').includes(clean)
+        || String(u.username || '').toLowerCase().includes(clean)
+        || String(u.name || '').toLowerCase().includes(clean)
+        || String(u.email || '').toLowerCase().includes(clean);
+    }).slice(0, 8);
+    if (!hits.length) { hideBox(); return; }
+    box.textContent = '';
+    hits.forEach(function (u) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'crm-suggest-item';
+      const left = document.createElement('span');
+      const strong = document.createElement('strong');
+      strong.textContent = u.name || u.username || ('#' + u.id);
+      left.appendChild(strong);
+      left.appendChild(document.createTextNode(' @' + (u.username || '')));
+      if (u.email) {
+        const em = document.createElement('span');
+        em.className = 'muted';
+        em.textContent = ' · ' + u.email;
+        left.appendChild(em);
+      }
+      const right = document.createElement('span');
+      right.className = 'mono muted';
+      right.textContent = '#' + u.id;
+      btn.appendChild(left);
+      btn.appendChild(right);
+      btn.addEventListener('click', function () {
+        window.location.href = '/admin?inspect=' + encodeURIComponent(String(u.id));
+      });
+      box.appendChild(btn);
+    });
+    box.classList.remove('hidden');
+  }
+
+  inp.addEventListener('input', function () { renderSuggest(inp.value); });
+  inp.addEventListener('focus', function () { renderSuggest(inp.value); });
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest || !e.target.closest('.crm-search-wrap')) hideBox();
+  });
+})();
 
 function filterUsersTable() {
   const q = (document.getElementById('user-filter')?.value || '').trim().toLowerCase();

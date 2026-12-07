@@ -56,11 +56,43 @@ async function ensureSchema() {
     )`);
 }
 
+async function seedFromExternalPGIfEmpty() {
+    const srcUrl = String(process.env.SEED_DATABASE_URL || "").trim();
+    if (!srcUrl) return;
+    const { rows: cntRows } = await pool.query(`SELECT count(*)::int AS cnt FROM app_state`);
+    const cnt = Number(cntRows?.[0]?.cnt || 0);
+    if (cnt > 0) {
+        console.log(`🗄️ [PG] Seed skipped (app_state already holds ${cnt} row(s))`);
+        return;
+    }
+    const srcPool = new Pool({
+        connectionString: srcUrl,
+        max: 1,
+        connectionTimeoutMillis: 15_000,
+        ssl: { rejectUnauthorized: false },
+    });
+    try {
+        const { rows } = await srcPool.query(`SELECT schema_key, data, updated_at FROM app_state`);
+        for (const row of rows) {
+            await pool.query(
+                `INSERT INTO app_state (schema_key, data, updated_at)
+                 VALUES ($1, $2::jsonb, COALESCE($3::timestamptz, now()))
+                 ON CONFLICT (schema_key) DO NOTHING`,
+                [row.schema_key, JSON.stringify(row.data), row.updated_at || null]
+            );
+        }
+        console.log(`🗄️ [PG] Migrated ${rows.length} app_state row(s) from SEED_DATABASE_URL`);
+    } finally {
+        await srcPool.end().catch(() => {});
+    }
+}
+
 // ── Boot ────────────────────────────────────────────────────
 async function initPGStore({ migrateJsonPath = null } = {}) {
     if (!enabled) return false;
     try {
         await ensureSchema();
+        await seedFromExternalPGIfEmpty();
         const { rows } = await pool.query(`SELECT data FROM app_state WHERE schema_key = $1`, ["db"]);
         if (rows.length) {
             memDB = rows[0].data;

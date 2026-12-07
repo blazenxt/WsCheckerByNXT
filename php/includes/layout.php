@@ -182,7 +182,7 @@ function render_hub_start(string $title, array $ctx, string $activePath = '/'): 
     $brand = $ctx['brand'];
     $wsUrl = ws_checker_origin();
     $pub = $ctx['publicStatus'];
-    render_head($title . ' — The Blaze Checkers Hub', array_merge($brand, ['appName' => 'THE BLAZE HUB']));
+    render_head($title, array_merge($brand, ['appName' => 'The Blaze Checkers Hub']));
     ?>
 <body class="public-body hub-body">
   <header class="pub-header">

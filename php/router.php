@@ -39,7 +39,7 @@ if ($path === '/hub') {
     exit;
 }
 
-if (is_hub_host() && getenv('HUB_REDIRECT_APP') === '1') {
+if (is_hub_host()) {
     $wsAppPaths = ['/login', '/signup', '/register', '/dashboard', '/checker', '/sessions', '/lists', '/history', '/profile', '/api', '/docs', '/tickets', '/admin', '/admin-user', '/admin-user/notes', '/admin-user/payments', '/admin-user/scans', '/admin-user/nodes', '/admin-tickets', '/vouchers', '/proxies', '/audit'];
     if (in_array($path, $wsAppPaths, true)) {
         $qs = !empty($_SERVER['QUERY_STRING']) ? ('?' . $_SERVER['QUERY_STRING']) : '';

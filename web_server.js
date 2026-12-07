@@ -269,8 +269,189 @@ function startServer() {
         if (!db.meta.security) db.meta.security = { sessionTtlDays: 7 };
         if (!db.meta.shares) db.meta.shares = {};
         if (!Array.isArray(db.meta.tickets)) db.meta.tickets = [];
+        if (!Array.isArray(db.meta.incidents)) db.meta.incidents = [];
+        if (!db.meta.uptimeDays || typeof db.meta.uptimeDays !== "object") db.meta.uptimeDays = {};
+        if (!db.meta.statusTrackingSince) db.meta.statusTrackingSince = new Date().toISOString().slice(0, 10);
         return db;
     }
+
+    const STATUS_RANK = { operational: 0, maintenance: 1, degraded_performance: 2, partial_outage: 3, full_outage: 4 };
+    function worseStatus(a, b) {
+        return (STATUS_RANK[a] ?? 0) >= (STATUS_RANK[b] ?? 0) ? (a || "operational") : (b || "operational");
+    }
+
+    function computePlatformHealth(db) {
+        const d = ensureFeatureDB(db);
+        const sInfo = storageInfo();
+        const maint = !!d.meta?.maintenance;
+        const allKeys = Object.keys(state.sessions || {});
+        const anyConnected = allKeys.some(k => state.sessions[k]?.status === "Connected");
+        const publicKeys = allKeys.filter(k => String((d.sessionMeta?.[k] || {}).type || state.sessions[k]?.type || "private").toLowerCase() === "public");
+        const publicOnline = publicKeys.filter(k => state.sessions[k]?.status === "Connected").length;
+        const activeIncidents = d.meta.incidents.filter(i => i && i.status !== "resolved");
+
+        const compMap = {
+            web: {
+                id: "web",
+                name: "Web Application & UI",
+                description: "NGINX + PHP 8.2 dashboard and routing layer",
+                status: maint ? "maintenance" : "operational",
+            },
+            api: {
+                id: "api",
+                name: "Verification API & Engine",
+                description: "Express REST gateway and /api/v1 worker pipeline",
+                status: maint ? "maintenance" : "operational",
+            },
+            db: {
+                id: "db",
+                name: "Database & Persistence",
+                description: sInfo.pgConnected ? "PostgreSQL synchronized primary store" : "Local file storage engine",
+                status: (sInfo.pgConnected || sInfo.durable) ? "operational" : "degraded_performance",
+            },
+            nodes: {
+                id: "nodes",
+                name: "WhatsApp Execution Nodes",
+                description: maint
+                    ? "Paused during scheduled maintenance"
+                    : (publicOnline > 0
+                        ? "Shared pool & linked nodes ready"
+                        : (publicKeys.length > 0
+                            ? "Shared pool reconnecting; private nodes operational"
+                            : (anyConnected ? "Linked verification nodes operational" : "Waiting for active node connection"))),
+                status: maint
+                    ? "maintenance"
+                    : (publicOnline > 0 ? "operational" : (publicKeys.length > 0 ? "partial_outage" : (anyConnected ? "operational" : "degraded_performance"))),
+            },
+        };
+
+        for (const inc of activeIncidents) {
+            const impact = STATUS_RANK[inc.impact] !== undefined ? inc.impact : "degraded_performance";
+            const targets = Array.isArray(inc.components) && inc.components.length ? inc.components : Object.keys(compMap);
+            for (const cid of targets) {
+                if (compMap[cid]) compMap[cid].status = worseStatus(compMap[cid].status, impact);
+            }
+        }
+
+        let overall = maint ? "maintenance" : "operational";
+        for (const c of Object.values(compMap)) {
+            if (c.id === "nodes" && !anyConnected && !maint && activeIncidents.length === 0) {
+                overall = worseStatus(overall, "degraded_performance");
+            } else {
+                overall = worseStatus(overall, c.status);
+            }
+        }
+        for (const inc of activeIncidents) {
+            overall = worseStatus(overall, inc.impact || "degraded_performance");
+        }
+
+        return { d, overall, maint, compMap, activeIncidents };
+    }
+
+    function recordHealthSnapshot() {
+        const { d, overall, compMap } = computePlatformHealth(getDB());
+        const today = new Date().toISOString().slice(0, 10);
+        const prev = d.meta.uptimeDays[today];
+        const nextComp = {};
+        for (const [k, v] of Object.entries(compMap)) {
+            nextComp[k] = prev?.components?.[k] ? worseStatus(prev.components[k], v.status) : v.status;
+        }
+        const nextOverall = prev?.overall ? worseStatus(prev.overall, overall) : overall;
+        const unchanged = prev && prev.overall === nextOverall && JSON.stringify(prev.components) === JSON.stringify(nextComp);
+        if (!unchanged) {
+            d.meta.uptimeDays[today] = { overall: nextOverall, components: nextComp, updatedAt: new Date().toISOString() };
+            const cutoff = new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10);
+            for (const dayKey of Object.keys(d.meta.uptimeDays)) {
+                if (dayKey < cutoff) delete d.meta.uptimeDays[dayKey];
+            }
+            saveDB(d);
+        }
+        return d;
+    }
+
+    function scoreForStatus(s) {
+        if (s === "operational" || s === "maintenance") return 100;
+        if (s === "degraded_performance") return 99.0;
+        if (s === "partial_outage") return 95.0;
+        if (s === "full_outage") return 0;
+        return null;
+    }
+
+    function buildPublicStatusPayload() {
+        const db = recordHealthSnapshot();
+        const { overall, maint, compMap, activeIncidents } = computePlatformHealth(db);
+        const days90 = [];
+        const now = Date.now();
+        for (let i = 89; i >= 0; i--) {
+            const dt = new Date(now - i * 86400000).toISOString().slice(0, 10);
+            const rec = db.meta.uptimeDays[dt] || null;
+            days90.push({
+                date: dt,
+                status: rec ? rec.overall : "no_data",
+                components: rec?.components || null,
+            });
+        }
+
+        const components = Object.values(compMap).map(c => {
+            const series = days90.map(day => ({
+                date: day.date,
+                status: day.components?.[c.id] || (day.status === "no_data" ? "no_data" : day.status),
+            }));
+            const tracked = series.filter(x => x.status !== "no_data");
+            const avg = tracked.length
+                ? tracked.reduce((sum, x) => sum + (scoreForStatus(x.status) ?? 100), 0) / tracked.length
+                : 100;
+            return {
+                id: c.id,
+                name: c.name,
+                description: c.description,
+                status: c.status,
+                uptimePct: avg.toFixed(2),
+                trackedDays: tracked.length,
+                days: series,
+            };
+        });
+
+        const publicIncidents = (db.meta.incidents || [])
+            .filter(i => i && i.id)
+            .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
+            .slice(0, 50)
+            .map(i => ({
+                id: i.id,
+                title: i.title,
+                impact: i.impact || "degraded_performance",
+                status: i.status || "investigating",
+                components: Array.isArray(i.components) ? i.components : [],
+                createdAt: i.createdAt,
+                updatedAt: i.updatedAt,
+                resolvedAt: i.resolvedAt || null,
+                updates: Array.isArray(i.updates) ? i.updates : [],
+            }));
+
+        return {
+            ok: true,
+            status: overall,
+            maintenance: maint,
+            trackingSince: db.meta.statusTrackingSince,
+            checkedAt: new Date().toISOString(),
+            components,
+            days: days90,
+            activeIncidents: activeIncidents.map(i => ({
+                id: i.id,
+                title: i.title,
+                impact: i.impact,
+                status: i.status,
+                components: i.components || [],
+                createdAt: i.createdAt,
+                updatedAt: i.updatedAt,
+                updates: i.updates || [],
+            })),
+            incidents: publicIncidents,
+        };
+    }
+
+    setTimeout(() => { try { recordHealthSnapshot(); } catch (_) {} }, 5000);
+    setInterval(() => { try { recordHealthSnapshot(); } catch (_) {} }, 5 * 60 * 1000).unref();
     function audit(actor, action, target = "", details = {}) {
         const db = ensureFeatureDB(getDB());
         db.meta.auditLogs.unshift({ id:Date.now(), ts:new Date().toISOString(), actor:Number(actor)||0, action, target:String(target||""), details });
@@ -1039,10 +1220,108 @@ function startServer() {
     });
 
     app.post("/api/admin/maintenance", requireAdmin, (req, res) => {
-        const maintOn = req.body.state; 
+        const maintOn = !!req.body.state;
         setMaintenance(maintOn);
+        const db = ensureFeatureDB(getDB());
+        const now = new Date().toISOString();
+        if (maintOn) {
+            const existing = db.meta.incidents.find(i => i.autoMaintenance && i.status !== "resolved");
+            if (!existing) {
+                db.meta.incidents.unshift({
+                    id: `INC-${Date.now().toString(36).toUpperCase()}`,
+                    title: "Scheduled System Maintenance",
+                    impact: "maintenance",
+                    status: "in_progress",
+                    components: ["web", "api", "nodes"],
+                    autoMaintenance: true,
+                    createdAt: now,
+                    updatedAt: now,
+                    resolvedAt: null,
+                    updates: [{ ts: now, status: "in_progress", message: "Maintenance mode enabled by an administrator." }],
+                });
+            }
+        } else {
+            for (const inc of db.meta.incidents) {
+                if (inc.autoMaintenance && inc.status !== "resolved") {
+                    inc.status = "resolved";
+                    inc.resolvedAt = now;
+                    inc.updatedAt = now;
+                    inc.updates = inc.updates || [];
+                    inc.updates.unshift({ ts: now, status: "resolved", message: "Maintenance window completed. Systems returned to normal operation." });
+                }
+            }
+        }
+        saveDB(db);
+        recordHealthSnapshot();
         state.pushNotification(`Maintenance Mode: ${maintOn ? 'ON' : 'OFF'}`, 'gold');
         res.json({ ok: true, maintenance: maintOn });
+    });
+
+    app.post("/api/admin/incidents", requireAdmin, (req, res) => {
+        const db = ensureFeatureDB(getDB());
+        const title = String(req.body?.title || "").trim().slice(0, 140);
+        const message = String(req.body?.message || "").trim().slice(0, 1200);
+        const impactRaw = String(req.body?.impact || "degraded_performance").trim();
+        const statusRaw = String(req.body?.status || "investigating").trim();
+        const allowedImpacts = ["degraded_performance", "partial_outage", "full_outage", "maintenance"];
+        const allowedStatuses = ["investigating", "identified", "monitoring", "in_progress", "resolved"];
+        if (!title || !message) return res.status(400).json({ ok: false, error: "Title and message are required." });
+        const impact = allowedImpacts.includes(impactRaw) ? impactRaw : "degraded_performance";
+        const status = allowedStatuses.includes(statusRaw) ? statusRaw : "investigating";
+        const comps = Array.isArray(req.body?.components)
+            ? req.body.components.map(String).filter(c => ["web", "api", "db", "nodes"].includes(c))
+            : ["web", "api", "db", "nodes"];
+        const now = new Date().toISOString();
+        const inc = {
+            id: `INC-${Date.now().toString(36).toUpperCase()}`,
+            title,
+            impact,
+            status,
+            components: comps.length ? comps : ["web", "api", "db", "nodes"],
+            createdAt: now,
+            updatedAt: now,
+            resolvedAt: status === "resolved" ? now : null,
+            updates: [{ ts: now, status, message }],
+        };
+        db.meta.incidents.unshift(inc);
+        db.meta.incidents = db.meta.incidents.slice(0, 200);
+        saveDB(db);
+        recordHealthSnapshot();
+        audit(req.user.uid, "incident_create", inc.id, { title, impact, status });
+        res.json({ ok: true, incident: inc });
+    });
+
+    app.post("/api/admin/incidents/:id/update", requireAdmin, (req, res) => {
+        const db = ensureFeatureDB(getDB());
+        const inc = db.meta.incidents.find(i => i.id === req.params.id);
+        if (!inc) return res.status(404).json({ ok: false, error: "Incident not found." });
+        const message = String(req.body?.message || "").trim().slice(0, 1200);
+        const statusRaw = String(req.body?.status || inc.status || "monitoring").trim();
+        const allowedStatuses = ["investigating", "identified", "monitoring", "in_progress", "resolved"];
+        const status = allowedStatuses.includes(statusRaw) ? statusRaw : inc.status;
+        if (!message) return res.status(400).json({ ok: false, error: "Update message is required." });
+        const now = new Date().toISOString();
+        inc.status = status;
+        inc.updatedAt = now;
+        if (status === "resolved" && !inc.resolvedAt) inc.resolvedAt = now;
+        if (status !== "resolved") inc.resolvedAt = null;
+        inc.updates = Array.isArray(inc.updates) ? inc.updates : [];
+        inc.updates.unshift({ ts: now, status, message });
+        saveDB(db);
+        recordHealthSnapshot();
+        audit(req.user.uid, "incident_update", inc.id, { status });
+        res.json({ ok: true, incident: inc });
+    });
+
+    app.delete("/api/admin/incidents/:id", requireAdmin, (req, res) => {
+        const db = ensureFeatureDB(getDB());
+        const before = db.meta.incidents.length;
+        db.meta.incidents = db.meta.incidents.filter(i => i.id !== req.params.id);
+        if (db.meta.incidents.length === before) return res.status(404).json({ ok: false, error: "Incident not found." });
+        saveDB(db);
+        recordHealthSnapshot();
+        audit(req.user.uid, "incident_delete", req.params.id);
+        res.json({ ok: true });
     });
 
     // ── Warmup & Sessions ──
@@ -1284,12 +1563,7 @@ function startServer() {
     });
     
     app.get("/api/public-status", (req, res) => {
-        const db = getDB();
-        res.json({
-            ok: true,
-            status: db.meta?.maintenance ? "maintenance" : "operational",
-            maintenance: !!db.meta?.maintenance
-        });
+        res.json(buildPublicStatusPayload());
     });
 
     // ── Safety Fallbacks ──

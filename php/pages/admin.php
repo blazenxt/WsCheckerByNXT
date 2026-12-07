@@ -190,8 +190,8 @@ render_app_start('Admin Console', '/admin', $ctx);
       <form method="POST" action="/admin" class="inline-form" style="padding: 12px; border-radius: var(--radius-md); background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 16px;">
         <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
         <input type="hidden" name="action" value="system_mode">
-        <span class="small muted">Owner Mode:</span>
-        <select name="mode" class="select" style="width: auto; min-width: 150px;">
+        <label for="owner-mode-sel" class="small muted">Owner Mode:</label>
+        <select id="owner-mode-sel" name="mode" class="select inline-stretch">
           <option value="subscription" <?= ($stats['systemMode'] ?? '') !== 'free' ? 'selected' : '' ?>>Subscription Mode</option>
           <option value="free" <?= ($stats['systemMode'] ?? '') === 'free' ? 'selected' : '' ?>>Free Mode (Open)</option>
         </select>
@@ -202,8 +202,8 @@ render_app_start('Admin Console', '/admin', $ctx);
     <form method="POST" action="/admin" class="inline-form">
       <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
       <input type="hidden" name="action" value="broadcast">
-      <input type="text" name="text" class="input" placeholder="Global notification message to all users..." style="flex: 1;" required>
-      <button type="submit" class="btn btn-primary btn-sm">Broadcast</button>
+      <input type="text" name="text" class="input inline-stretch" placeholder="Global notification message to all users..." required>
+      <button type="submit" class="btn btn-primary btn-sm"><?= icon('send') ?> Broadcast</button>
     </form>
   </div>
 
@@ -225,7 +225,9 @@ render_app_start('Admin Console', '/admin', $ctx);
         ?>
           <div class="bar-col">
             <div class="bar-num"><?= $tot ?></div>
-            <div class="bar-fill" style="height: <?= $pct ?>%;" title="<?= e((string)$day) ?>: <?= $tot ?>"></div>
+            <div class="bar-track">
+              <div class="bar-fill" style="height: <?= $pct ?>%;" title="<?= e((string)$day) ?>: <?= $tot ?>"></div>
+            </div>
             <div class="bar-lbl"><?= e(substr((string)$day, 5)) ?></div>
           </div>
         <?php endforeach; ?>
@@ -346,7 +348,7 @@ render_app_start('Admin Console', '/admin', $ctx);
           <input class="input mono" id="act-days" name="days" type="number" value="30" min="1">
         </div>
       </div>
-      <div class="inline-form">
+      <div class="action-grid">
         <button type="submit" name="userAct" value="add_sub" class="btn btn-primary btn-sm">Grant PRO</button>
         <button type="submit" name="userAct" value="add_vip" class="btn btn-amber btn-sm">Grant VIP</button>
         <button type="submit" name="userAct" value="rem_sub" class="btn btn-ghost btn-sm">Revoke PRO</button>
@@ -359,20 +361,29 @@ render_app_start('Admin Console', '/admin', $ctx);
     </form>
 
     <div style="margin-top: 18px; border-top: 1px solid var(--border); padding-top: 16px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;">
         <h3 class="card-title" style="font-size: 14px;">Quick Promo Code</h3>
         <a href="/vouchers" class="link-btn">Open Full Voucher Manager</a>
       </div>
-      <form method="POST" action="/admin" class="inline-form">
+      <form method="POST" action="/admin" class="promo-grid">
         <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
         <input type="hidden" name="action" value="gen_voucher">
-        <select name="type" class="select" style="width: 90px;">
-          <option value="PRO">PRO</option>
-          <option value="VIP">VIP</option>
-        </select>
-        <input type="number" name="days" value="30" min="1" class="input mono" style="width: 85px;" title="Days">
-        <input type="number" name="count" value="1" min="1" class="input mono" style="width: 85px;" title="Uses">
-        <button type="submit" class="btn btn-amber btn-sm">Generate Code</button>
+        <div>
+          <label class="form-label" for="qv-type">Tier</label>
+          <select id="qv-type" name="type" class="select">
+            <option value="PRO">PRO</option>
+            <option value="VIP">VIP</option>
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="qv-days">Days</label>
+          <input id="qv-days" type="number" name="days" value="30" min="1" class="input mono">
+        </div>
+        <div>
+          <label class="form-label" for="qv-uses">Uses</label>
+          <input id="qv-uses" type="number" name="count" value="1" min="1" class="input mono">
+        </div>
+        <button type="submit" class="btn btn-amber btn-sm promo-submit">Generate Code</button>
       </form>
     </div>
   </div>
@@ -387,7 +398,7 @@ render_app_start('Admin Console', '/admin', $ctx);
     </div>
 
     <form method="GET" action="/admin" class="inline-form" style="margin-bottom: 14px;">
-      <input type="text" name="inspect" class="input mono" value="<?= e($inspectUid) ?>" placeholder="Enter User ID..." style="flex: 1;">
+      <input type="text" name="inspect" class="input mono inline-stretch" value="<?= e($inspectUid) ?>" placeholder="Enter User ID...">
       <button type="submit" class="btn btn-secondary btn-sm">Inspect</button>
     </form>
 
@@ -396,7 +407,11 @@ render_app_start('Admin Console', '/admin', $ctx);
     ?>
       <div style="padding: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); margin-bottom: 12px;">
         <div><strong><?= e($iu['name'] ?: $iu['username']) ?></strong> <span class="mono muted">@<?= e($iu['username'] ?? '') ?> (#<?= e((string)$iu['id']) ?>)</span></div>
-        <div class="small muted" style="margin-top: 4px;">
+        <div class="small muted" style="margin-top: 4px; word-break: break-word;">
+          <?php if (!empty($iu['email'])): ?>
+            Email: <strong><?= e($iu['email']) ?></strong> &middot;
+          <?php endif; ?>
+          Tier: <strong><?= e(fmt_expiry($iu)) ?></strong> &middot;
           Checks: <strong class="mono"><?= (int)($iu['count'] ?? 0) ?></strong> &middot;
           Banned: <strong><?= !empty($iu['banned']) ? 'YES' : 'No' ?></strong> &middot;
           Notes: <?= count($iu['notes'] ?? []) ?>
@@ -407,7 +422,7 @@ render_app_start('Admin Console', '/admin', $ctx);
         <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
         <input type="hidden" name="action" value="add_note">
         <input type="hidden" name="targetUid" value="<?= e((string)$iu['id']) ?>">
-        <input type="text" name="text" class="input" placeholder="Add internal admin note..." style="flex: 1;" required>
+        <input type="text" name="text" class="input inline-stretch" placeholder="Add internal admin note..." required>
         <button type="submit" class="btn btn-primary btn-sm">Add Note</button>
       </form>
 
@@ -434,9 +449,9 @@ render_app_start('Admin Console', '/admin', $ctx);
       <h2 class="card-title">Users Directory (<?= count($usersMap) ?>)</h2>
       <p class="card-subtitle">All registered accounts</p>
     </div>
-    <div class="inline-form">
-      <input type="search" id="user-filter" class="input" placeholder="Filter by ID, username, name..." style="width: 220px;" oninput="filterUsersTable()">
-      <button type="button" class="btn btn-secondary btn-sm" onclick="downloadUsersCsv()">Export CSV</button>
+    <div class="inline-form table-toolbar">
+      <input type="search" id="user-filter" class="input inline-stretch" placeholder="Filter by ID, username, email..." oninput="filterUsersTable()">
+      <button type="button" class="btn btn-secondary btn-sm" onclick="downloadUsersCsv()"><?= icon('download') ?> Export CSV</button>
     </div>
   </div>
 
@@ -447,6 +462,7 @@ render_app_start('Admin Console', '/admin', $ctx);
           <th>ID</th>
           <th>Username</th>
           <th>Display Name</th>
+          <th class="hide-sm">Email</th>
           <th>Role / Tier</th>
           <th>Status</th>
           <th class="num-col">Actions</th>
@@ -462,6 +478,7 @@ render_app_start('Admin Console', '/admin', $ctx);
             <td class="mono">#<?= e((string)$uidKey) ?></td>
             <td class="mono">@<?= e($u['username'] ?? '—') ?></td>
             <td><?= e($u['name'] ?? '—') ?></td>
+            <td class="small muted hide-sm"><?= e(!empty($u['email']) ? $u['email'] : '—') ?></td>
             <td><span class="badge <?= $roleBadge ?>"><?= e($roleLabel) ?></span></td>
             <td>
               <?php if (!empty($u['banned'])): ?>

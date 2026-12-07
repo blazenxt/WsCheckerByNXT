@@ -12,14 +12,13 @@ if ($isLoggedIn) {
 
 $releases = [
     [
-        'ver' => 'v2.1 · PHP 8.2 Full MPA',
+        'ver' => 'v2.1 · Full Multi-Page Rebuild',
         'date' => 'December 2026',
         'badge' => 'Latest',
         'items' => [
-            'Rebuilt the entire web interface in PHP 8.2 as a pure Multi-Page Application served behind Nginx.',
-            'New Studio Dark & Light interface with persistent desktop sidebar and mobile drawer navigation.',
-            'Server-rendered initial views, Post/Redirect/Get form handling, and role-based route protection.',
-            'Added full UI coverage for secondary API keys, plan viewer, audit explorer, and owner backup scheduling.',
+            'Brand-new Studio Dark and Light multi-page interface with persistent sidebar navigation.',
+            'Strict per-user isolation across sessions, check queues, saved lists, and telemetry views.',
+            'Role-scoped administration tools, improved voucher management, and secondary API key controls.',
         ],
     ],
     [
@@ -27,10 +26,9 @@ $releases = [
         'date' => '2026',
         'badge' => 'Core',
         'items' => [
-            'Native username/password registration and scrypt-hashed authentication.',
-            'Baileys v7.1.1 multi-node engine with PostgreSQL session and credential state storage.',
-            'Residential proxy pool health tracking, saved target lists, scan templates, and webhook delivery logs.',
-            'Shareable read-only scan snapshots, voucher management, white-label branding, and encrypted backups.',
+            'Native username and password sign-in with per-device session management.',
+            'Bulk WhatsApp verification engine with Business profile detection and CSV/TXT exports.',
+            'Saved target lists, reusable scan templates, webhooks, and public share links.',
         ],
     ],
 ];

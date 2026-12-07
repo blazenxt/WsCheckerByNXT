@@ -367,7 +367,7 @@ async function loadSavedSessions() {
             return;
         }
         restored.add(sid);
-        await startSession(sid, "Saved", { id: meta.owner, name: "System" }, meta.type || "public", true);
+        await startSession(sid, "Saved", { id: Number(meta.owner), name: "System" }, String(meta.type || "private").toLowerCase(), true);
         await new Promise(r => setTimeout(r, 1500)); // Stagger starts
     };
 
@@ -393,7 +393,9 @@ async function loadSavedSessions() {
         let n = 0, skipped = 0;
         for (const sid of ids) {
             if (!credIds.has(sid)) { skipped++; continue; } // no credentials stored — cannot restore
-            const meta = db.sessionMeta[sid] || { owner: config.OWNER_ID, type: "public" };
+            const parsedOwner = /^s_(\d+)_/.exec(sid);
+            const fallbackOwner = parsedOwner ? Number(parsedOwner[1]) : config.OWNER_ID;
+            const meta = db.sessionMeta[sid] || { owner: fallbackOwner, type: "private" };
             await stagger(sid, meta);
             n++;
         }
@@ -410,7 +412,9 @@ async function loadSavedSessions() {
     for (const entry of entries) {
         if (!entry.startsWith("session_") || !fs.lstatSync(path.join(config.DATA_ROOT, entry)).isDirectory()) continue;
         const sid = entry.replace("session_", "");
-        const meta = db.sessionMeta[sid] || { owner: config.OWNER_ID, type: "public" };
+        const parsedOwner = /^s_(\d+)_/.exec(sid);
+        const fallbackOwner = parsedOwner ? Number(parsedOwner[1]) : config.OWNER_ID;
+        const meta = db.sessionMeta[sid] || { owner: fallbackOwner, type: "private" };
         await stagger(sid, meta);
     }
     console.log(`✅ [WA] Restored auto-saved nodes.`);

@@ -132,10 +132,11 @@ function app_context(): array
     $brand = array_merge($brandDefaults, array_filter($brand, static fn($v) => $v !== null && $v !== ''));
 
     $stRes = api_request('GET', '/api/public-status', null, false, 3);
-    $publicStatus = $stRes['ok'] ? ($stRes['data'] ?? []) : ['ok' => false, 'sessions' => 0, 'queue' => 0, 'maintenance' => false];
+    $publicStatus = $stRes['ok'] ? ($stRes['data'] ?? []) : ['ok' => false, 'status' => 'operational', 'maintenance' => false];
 
     $auth = null;
     $notifs = [];
+    $userStatus = null;
     if (!empty($_COOKIE['auth_token'])) {
         $me = api_request('GET', '/api/me', null, false, 4);
         if ($me['ok'] && !empty($me['data']['user'])) {
@@ -146,12 +147,17 @@ function app_context(): array
             if ($nr['ok'] && is_array($nr['data']['notifs'] ?? null)) {
                 $notifs = $nr['data']['notifs'];
             }
+            $sr = api_request('GET', '/api/status', null, false, 3);
+            if ($sr['ok']) {
+                $userStatus = $sr['data'];
+            }
         }
     }
 
     $ctx = [
         'brand' => $brand,
         'publicStatus' => $publicStatus,
+        'userStatus' => $userStatus,
         'auth' => $auth,
         'user' => $auth['user'] ?? null,
         'notifs' => $notifs,

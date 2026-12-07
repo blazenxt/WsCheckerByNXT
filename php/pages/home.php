@@ -4,8 +4,7 @@ declare(strict_types=1);
 check_maintenance_gate();
 $ctx = app_context();
 $pub = $ctx['publicStatus'];
-$nodes = (int)($pub['sessions'] ?? 0);
-$queue = (int)($pub['queue'] ?? 0);
+$maint = !empty($pub['maintenance']);
 $auth = $ctx['auth'];
 
 render_public_start('WhatsApp Verification Suite', $ctx, '/');
@@ -13,12 +12,12 @@ render_public_start('WhatsApp Verification Suite', $ctx, '/');
 <section class="hero-split">
   <div>
     <div class="hero-eyebrow">
-      <span class="status-dot <?= $nodes > 0 ? 'online' : 'warn' ?>"></span>
-      <?= $nodes > 0 ? "$nodes Live Checking " . ($nodes === 1 ? 'Node' : 'Nodes') : 'Engine Standby' ?>
+      <span class="status-dot <?= $maint ? 'warn' : 'online' ?>"></span>
+      <?= $maint ? 'Scheduled Maintenance' : 'Service Operational' ?>
     </div>
-    <h1 class="hero-h1">Verify WhatsApp numbers reliably, with clean multi-page control.</h1>
+    <h1 class="hero-h1">Verify WhatsApp numbers cleanly, inside your own isolated workspace.</h1>
     <p class="hero-lead">
-      Run single or bulk checks, balance load across private and shared WhatsApp nodes, manage saved lists and proxy pools, or automate everything through our REST API and webhooks.
+      Run single or bulk verification batches, connect strictly private WhatsApp nodes isolated to your account, manage saved lists, and automate workflows through our REST API.
     </p>
     <div style="display: flex; gap: 12px; flex-wrap: wrap;">
       <?php if ($auth): ?>
@@ -28,40 +27,25 @@ render_public_start('WhatsApp Verification Suite', $ctx, '/');
         <a href="/login" class="btn btn-primary">Sign In to Workspace</a>
         <a href="/signup" class="btn btn-secondary">Create Account</a>
       <?php endif; ?>
-      <a href="/status" class="btn btn-ghost">Live Cluster Status</a>
+      <a href="/status" class="btn btn-ghost">Service Status</a>
     </div>
   </div>
 
   <div class="card">
     <div class="card-header">
       <div>
-        <h2 class="card-title">Engine Snapshot</h2>
-        <p class="card-subtitle">Real-time server telemetry</p>
+        <h2 class="card-title">Workspace Isolation</h2>
+        <p class="card-subtitle">Private by default across every user account</p>
       </div>
-      <span class="badge <?= !empty($pub['maintenance']) ? 'badge-warning' : 'badge-success' ?>">
-        <?= !empty($pub['maintenance']) ? 'Maintenance' : 'Operational' ?>
+      <span class="badge <?= $maint ? 'badge-warning' : 'badge-success' ?>">
+        <?= $maint ? 'Maintenance' : 'Online' ?>
       </span>
     </div>
-    <div class="stats-grid" style="margin-bottom: 0;">
-      <div class="stat-card">
-        <div class="stat-label">Active Nodes</div>
-        <div class="stat-value mono"><?= $nodes ?></div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Queued Jobs</div>
-        <div class="stat-value mono"><?= $queue ?></div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Uptime</div>
-        <div class="stat-value mono" style="font-size: 18px;"><?= e(fmt_uptime((float)($pub['uptime'] ?? 0))) ?></div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label">Persistence</div>
-        <div class="stat-value" style="font-size: 16px;">
-          <?= !empty($pub['storage']['pgConnected']) ? 'PostgreSQL Ready' : e($pub['storage']['backend'] ?? 'File Store') ?>
-        </div>
-      </div>
-    </div>
+    <ul style="margin: 0; padding-left: 18px; color: var(--text-muted); display: grid; gap: 10px; font-size: 13.5px;">
+      <li><strong style="color: var(--text);">Private Nodes:</strong> Paired WhatsApp sessions belong strictly to your account and never appear in other users' dashboards or public views.</li>
+      <li><strong style="color: var(--text);">Scoped History &amp; Lists:</strong> Scan results, checkpoints, saved target lists, webhooks, and API keys are isolated per account.</li>
+      <li><strong style="color: var(--text);">Role Separation:</strong> Administrative controls and system telemetry are strictly hidden from regular accounts and public pages.</li>
+    </ul>
   </div>
 </section>
 
@@ -69,19 +53,19 @@ render_public_start('WhatsApp Verification Suite', $ctx, '/');
   <div class="card">
     <h3 class="card-title" style="margin-bottom: 6px;">Bulk Number Checker</h3>
     <p class="muted" style="margin: 0; font-size: 13px;">
-      Upload `.txt` or `.csv` lists, deduplicate automatically, inspect business accounts &amp; bios, filter results live, retry failed rows, and export clean reports.
+      Upload `.txt` or `.csv` batches, deduplicate numbers, detect Business accounts, filter results live, retry failed entries, and export clean reports.
     </p>
   </div>
   <div class="card">
-    <h3 class="card-title" style="margin-bottom: 6px;">Private &amp; Shared Nodes</h3>
+    <h3 class="card-title" style="margin-bottom: 6px;">Dedicated Pairing</h3>
     <p class="muted" style="margin: 0; font-size: 13px;">
-      Pair your own WhatsApp session via 8-digit pairing code cleanly stored in PostgreSQL, or route traffic through dedicated residential proxies.
+      Link your WhatsApp session using an 8-digit pairing code directly inside your Sessions page with full connect, reconnect, and delete control.
     </p>
   </div>
   <div class="card">
     <h3 class="card-title" style="margin-bottom: 6px;">REST API &amp; Webhooks</h3>
     <p class="muted" style="margin: 0; font-size: 13px;">
-      Integrate single and batch endpoints directly into your own software, inspect webhook delivery logs, and manage secondary scoped API keys.
+      Embed live single or batch checks into your external tools with scoped primary/secondary API keys and signed webhook notifications.
     </p>
   </div>
 </section>

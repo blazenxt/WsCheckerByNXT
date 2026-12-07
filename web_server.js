@@ -429,28 +429,56 @@ function startServer() {
         res.json({ ok: true, challenge: createHumanChallenge(req) });
     });
 
-    app.get("/api/status", optionalAuth, (req, res) => {
+    app.get("/api/status", requireAuth, (req, res) => {
         const db = getDB();
-        const sess = Object.keys(state.sessions).map(k => ({ 
-            id: k, 
-            status: state.sessions[k].status, 
-            type: (db.sessionMeta[k] || {}).type || "unknown", 
-            owner: (db.sessionMeta[k] || {}).owner || "Unknown",
+        const uid = Number(req.user.uid);
+        const isAdm = db.admins.includes(uid);
+        const allSess = Object.keys(state.sessions).map(k => ({
+            id: k,
+            status: state.sessions[k].status,
+            type: String((db.sessionMeta[k] || {}).type || state.sessions[k].type || "private").toLowerCase(),
+            owner: Number((db.sessionMeta[k] || {}).owner || state.sessions[k].owner || 0),
             proxy: state.sessions[k].proxy || (db.sessionMeta[k] || {}).proxy || null,
             proxyId: state.sessions[k].proxyId || (db.sessionMeta[k] || {}).proxyId || null
         }));
-        const isAdm = req.user && db.admins.includes(Number(req.user.uid));
-        const sInfo = storageInfo();
-        const storage = { backend: sInfo.backend, volumeMounted: sInfo.volumeMounted, pgConnected: sInfo.pgConnected, dataRootDurable: sInfo.dataRootDurable, durable: sInfo.durable };
-        if (isAdm) storage.dataRoot = sInfo.dataRoot;
-        res.json({ 
-            ok: true, 
-            appInfo: state.APP_INFO, 
-            sessions: isAdm ? sess : sess.map(s => ({ status: s.status, type: s.type })), 
-            activeTasks: state.processingUsers.size,
-            systemMode: String(config.dynamic.SYSTEM_MODE || "subscription").toLowerCase(), 
-            maintenance: db.meta?.maintenance,
-            storage
+
+        if (isAdm) {
+            const sInfo = storageInfo();
+            return res.json({
+                ok: true,
+                isAdmin: true,
+                appInfo: state.APP_INFO,
+                sessions: allSess,
+                activeTasks: state.processingUsers.size,
+                queue: (state.jobQueue || []).length,
+                uptime: process.uptime(),
+                systemMode: String(config.dynamic.SYSTEM_MODE || "subscription").toLowerCase(),
+                maintenance: !!db.meta?.maintenance,
+                storage: {
+                    backend: sInfo.backend,
+                    volumeMounted: sInfo.volumeMounted,
+                    pgConnected: sInfo.pgConnected,
+                    dataRootDurable: sInfo.dataRootDurable,
+                    durable: sInfo.durable,
+                    dataRoot: sInfo.dataRoot
+                }
+            });
+        }
+
+        const mySess = listUserSessions(uid);
+        const myConnected = mySess.filter(s => s.status === "Connected").length;
+        const publicPoolNodes = allSess.filter(s => s.status === "Connected" && s.type === "public").length;
+        const myQueueCount = (state.jobQueue || []).filter(j => Number(j.uid) === uid).length;
+        res.json({
+            ok: true,
+            isAdmin: false,
+            myNodes: myConnected,
+            myTotalNodes: mySess.length,
+            publicPoolNodes,
+            myQueueCount,
+            myRunning: state.isProcessing(uid) ? 1 : 0,
+            systemMode: String(config.dynamic.SYSTEM_MODE || "subscription").toLowerCase(),
+            maintenance: !!db.meta?.maintenance
         });
     });
 
@@ -712,7 +740,7 @@ function startServer() {
         }
     });
 
-    app.get("/api/sysinfo", (req, res) => {
+    app.get("/api/sysinfo", requireAuth, (req, res) => {
         const cpFile = path.join(__dirname, "COPYRIGHT.txt");
         const text = fs.existsSync(cpFile) ? fs.readFileSync(cpFile, "utf-8") : "© 2026 WS CHECKER v2";
         res.json({ ok: true, text });
@@ -797,14 +825,15 @@ function startServer() {
 
     // ── Feature Pack: Jobs, Lists, Templates, Audit, Plans, Webhooks, Shares ──
     app.get("/api/jobs", requireAuth, (req, res) => {
+        const includeAll = req.query.scope === "all" && isAdmin(req.user.uid);
         const dir = path.join(config.DATA_ROOT, "job_state");
         const jobs = [];
         try { if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir)) {
             if (!f.endsWith('.json')) continue; const uid = Number(f.replace('.json',''));
-            if (uid !== req.user.uid && !isAdmin(req.user.uid)) continue;
+            if (uid !== req.user.uid && !includeAll) continue;
             try { jobs.push({ uid, ...JSON.parse(fs.readFileSync(path.join(dir,f),'utf8')) }); } catch(_){ }
         }} catch(_){ }
-        const queued = (state.jobQueue || []).filter(j => j.uid === req.user.uid || isAdmin(req.user.uid));
+        const queued = (state.jobQueue || []).filter(j => Number(j.uid) === req.user.uid || includeAll);
         res.json({ ok:true, jobs, queued });
     });
 
@@ -838,7 +867,7 @@ function startServer() {
 
     app.get("/api/files", requireAuth, (req,res)=>{ const {u}=userFeature(req.user.uid); res.json({ok:true,files:u.files||[]}); });
     app.post("/api/share-result", requireAuth, (req,res)=>{ const db=ensureFeatureDB(getDB()); const id=crypto.randomBytes(8).toString('hex'); const payload={id,uid:req.user.uid,createdAt:new Date().toISOString(),expiresAt:Date.now()+86400000,results:state.lastResults[req.user.uid]||{reg:[],unreg:[],failed:[]}}; db.meta.shares[id]=payload; saveDB(db); audit(req.user.uid,'share_create',id); res.json({ok:true,id,url:`/share/${id}`}); });
-    app.get("/api/share/:id", (req,res)=>{ const db=ensureFeatureDB(getDB()); const sh=db.meta.shares[req.params.id]; if(!sh||sh.expiresAt<Date.now()) return res.status(404).json({ok:false,error:'Share expired/not found'}); res.json({ok:true,share:sh}); });
+    app.get("/api/share/:id", (req,res)=>{ const db=ensureFeatureDB(getDB()); if(db.meta?.featureFlags?.publicShare===false) return res.status(403).json({ok:false,error:'Public share disabled'}); const sh=db.meta.shares[req.params.id]; if(!sh||sh.expiresAt<Date.now()) return res.status(404).json({ok:false,error:'Share expired/not found'}); const {uid:_u,...safe}=sh; res.json({ok:true,share:safe}); });
 
     app.get("/api/whitelabel", (req,res)=>{ const db=ensureFeatureDB(getDB()); res.json({ok:true,whiteLabel:db.meta.whiteLabel}); });
     app.post("/api/admin/whitelabel", requireOwner, (req,res)=>{ const db=ensureFeatureDB(getDB()); db.meta.whiteLabel={...db.meta.whiteLabel,...req.body}; saveDB(db); audit(req.user.uid,'whitelabel_update','branding',db.meta.whiteLabel); res.json({ok:true,whiteLabel:db.meta.whiteLabel}); });
@@ -1002,7 +1031,14 @@ function startServer() {
         res.json({ ok: true, users: db.users, admins: db.admins, subs: db.subscribers, vips: db.vips, banned: db.banned || [] }); 
     });
     
-    app.get("/api/public-status", (req,res)=>{ const db=getDB(); const sInfo=storageInfo(); res.json({ok:true, appInfo:state.APP_INFO, sessions:Object.values(state.sessions).filter(s=>s.status==='Connected').length, queue:(state.jobQueue||[]).length, maintenance:db.meta?.maintenance, uptime:process.uptime(), storage:{backend:sInfo.backend, volumeMounted:sInfo.volumeMounted, pgConnected:sInfo.pgConnected, dataRootDurable:sInfo.dataRootDurable, durable:sInfo.durable}}); });
+    app.get("/api/public-status", (req, res) => {
+        const db = getDB();
+        res.json({
+            ok: true,
+            status: db.meta?.maintenance ? "maintenance" : "operational",
+            maintenance: !!db.meta?.maintenance
+        });
+    });
 
     // ── Safety Fallbacks ──
     app.use((req, res) => res.status(404).json({ ok: false, error: "Route not found." }));

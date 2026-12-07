@@ -123,25 +123,39 @@
   async function refreshHeaderLiveState() {
     const statusText = document.getElementById('live-status-text');
     const pill = document.getElementById('live-status-pill');
-    if (!statusText && !pill) return;
-    try {
-      const r = await fetch('/api/public-status');
-      const d = await r.json();
-      if (d && d.ok && statusText) {
-        const n = Number(d.sessions || 0);
-        const q = Number(d.queue || 0);
-        statusText.textContent = n + ' ' + (n === 1 ? 'node' : 'nodes') + ' · ' + q + ' queue';
-        const dot = pill?.querySelector('.status-dot');
-        if (dot) {
-          dot.classList.toggle('online', n > 0);
-          dot.classList.toggle('warn', n === 0);
-        }
-      }
-    } catch (e) {}
-
     const uid = document.body.getAttribute('data-uid');
     if (!uid) return;
     const isAdmin = document.body.getAttribute('data-admin') === '1';
+
+    if (statusText || pill) {
+      try {
+        const r = await window.apiFetch('/api/status');
+        const d = await r.json();
+        if (d && d.ok && statusText) {
+          let label = '';
+          let online = false;
+          if (isAdmin && Array.isArray(d.sessions)) {
+            const n = d.sessions.filter(function (s) { return s.status === 'Connected'; }).length;
+            const q = Number(d.queue || 0);
+            online = n > 0;
+            label = n + ' cluster ' + (n === 1 ? 'node' : 'nodes') + ' · ' + q + ' queue';
+          } else {
+            const mine = Number(d.myNodes || 0);
+            const pool = Number(d.publicPoolNodes || 0);
+            const myJobs = Number(d.myRunning || 0) + Number(d.myQueueCount || 0);
+            online = (mine + pool) > 0;
+            label = 'My nodes: ' + mine + (pool > 0 ? ' · Pool: ' + pool : '') + (myJobs > 0 ? ' · ' + myJobs + ' running' : '');
+          }
+          statusText.textContent = label;
+          const dot = pill?.querySelector('.status-dot');
+          if (dot) {
+            dot.classList.toggle('online', online);
+            dot.classList.toggle('warn', !online);
+          }
+        }
+      } catch (e) {}
+    }
+
     try {
       const url = isAdmin ? '/api/admin/notifs/' + encodeURIComponent(uid) : '/api/notifications';
       const nr = await window.apiFetch(url);

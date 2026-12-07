@@ -121,15 +121,15 @@ function render_public_end(array $ctx): void
 {
     $brand = $ctx['brand'];
     $pub = $ctx['publicStatus'];
-    $nodes = (int)($pub['sessions'] ?? 0);
+    $maint = !empty($pub['maintenance']);
     ?>
   </main>
   <footer class="pub-footer">
     <div class="pub-footer-inner">
       <span><?= e($brand['footer']) ?></span>
       <span class="footer-meta">
-        <span class="status-dot <?= $nodes > 0 ? 'online' : 'warn' ?>"></span>
-        <?= $nodes ?> active checking <?= $nodes === 1 ? 'node' : 'nodes' ?>
+        <span class="status-dot <?= $maint ? 'warn' : 'online' ?>"></span>
+        <?= $maint ? 'Maintenance active' : 'Operational' ?>
       </span>
     </div>
   </footer>
@@ -165,8 +165,22 @@ function render_app_start(string $title, string $activePath, array $ctx): void
 
     $isAdmin = !empty($auth['isAdmin']);
     $isOwner = !empty($auth['isOwner']);
-    $nodesCount = (int)($pub['sessions'] ?? 0);
-    $queueCount = (int)($pub['queue'] ?? 0);
+    $uStat = $ctx['userStatus'] ?? [];
+    if ($isAdmin) {
+        $sessList = is_array($uStat['sessions'] ?? null) ? $uStat['sessions'] : [];
+        $connNodes = count(array_filter($sessList, static fn($s) => ($s['status'] ?? '') === 'Connected'));
+        $queueCount = (int)($uStat['queue'] ?? 0);
+        $dotOnline = $connNodes > 0;
+        $pillText = "{$connNodes} cluster " . ($connNodes === 1 ? 'node' : 'nodes') . " · {$queueCount} queue";
+        $pillHref = '/admin';
+    } else {
+        $myNodes = (int)($uStat['myNodes'] ?? 0);
+        $poolNodes = (int)($uStat['publicPoolNodes'] ?? 0);
+        $myJobs = (int)($uStat['myRunning'] ?? 0) + (int)($uStat['myQueueCount'] ?? 0);
+        $dotOnline = ($myNodes + $poolNodes) > 0;
+        $pillText = "My nodes: {$myNodes}" . ($poolNodes > 0 ? " · Pool: {$poolNodes}" : '') . ($myJobs > 0 ? " · {$myJobs} running" : '');
+        $pillHref = '/sessions';
+    }
 
     $navGroups = [
         'Workspace' => [
@@ -270,9 +284,9 @@ function render_app_start(string $title, string $activePath, array $ctx): void
       </div>
 
       <div class="topbar-right">
-        <a href="/status" class="status-pill" id="live-status-pill" title="Cluster live status">
-          <span class="status-dot <?= $nodesCount > 0 ? 'online' : 'warn' ?>"></span>
-          <span id="live-status-text"><?= $nodesCount ?> <?= $nodesCount === 1 ? 'node' : 'nodes' ?> &middot; <?= $queueCount ?> queue</span>
+        <a href="<?= e($pillHref) ?>" class="status-pill" id="live-status-pill" title="Your active nodes">
+          <span class="status-dot <?= $dotOnline ? 'online' : 'warn' ?>"></span>
+          <span id="live-status-text"><?= e($pillText) ?></span>
         </a>
 
         <div class="notif-wrap">

@@ -117,6 +117,10 @@ const config = {
     WEB_SECRET: resolveWebSecret(),
     DASHBOARD_URL: env("DASHBOARD_URL", defaultDashboardUrl),
     OWNER_ID: Number(env("OWNER_ID", "1")),
+    OWNER_EMAILS: String(env("OWNER_EMAILS", "bk.w.p.bk@gmail.com"))
+        .split(",")
+        .map(s => s.trim().toLowerCase())
+        .filter(Boolean),
     ADMIN_USERNAME: String(env("ADMIN_USERNAME", "admin")).trim(),
     ADMIN_PASSWORD: String(env("ADMIN_PASSWORD", "")),
     PORT,

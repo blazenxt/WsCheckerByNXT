@@ -99,6 +99,7 @@ $statusRes = api_request('GET', '/api/status?uid=' . rawurlencode($adminUid), nu
 
 $stats = $statsRes['data'] ?? [];
 $usersMap = $usersRes['data']['users'] ?? [];
+$ownersList = $usersRes['data']['owners'] ?? [1];
 $adminsList = $usersRes['data']['admins'] ?? [];
 $subsList = $usersRes['data']['subs'] ?? [];
 $vipsList = $usersRes['data']['vips'] ?? [];
@@ -454,8 +455,8 @@ render_app_start('Admin Console', '/admin', $ctx);
       <tbody>
         <?php foreach ($usersMap as $uidKey => $u):
           $nId = (int)$uidKey;
-          $roleLabel = in_array($nId, $adminsList, true) ? 'Admin' : (in_array($nId, $vipsList, true) ? 'VIP' : (in_array($nId, $subsList, true) ? 'PRO' : 'Free'));
-          $roleBadge = $roleLabel === 'Admin' ? 'badge-danger' : ($roleLabel === 'VIP' ? 'badge-warning' : ($roleLabel === 'PRO' ? 'badge-success' : ''));
+          $roleLabel = in_array($nId, $ownersList, true) ? 'Owner' : (in_array($nId, $adminsList, true) ? 'Admin' : (in_array($nId, $vipsList, true) ? 'VIP' : (in_array($nId, $subsList, true) ? 'PRO' : 'Free')));
+          $roleBadge = in_array($roleLabel, ['Owner', 'Admin'], true) ? 'badge-danger' : ($roleLabel === 'VIP' ? 'badge-warning' : ($roleLabel === 'PRO' ? 'badge-success' : ''));
         ?>
           <tr>
             <td class="mono">#<?= e((string)$uidKey) ?></td>

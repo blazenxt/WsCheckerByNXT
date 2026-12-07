@@ -355,21 +355,32 @@ function appendHistory(uid, res) {
 }
 
 // ── Permissions & Roles ─────────────────────────────────────
-const isAdmin = (uid) => getDB().admins.includes(Number(uid));
+const isOwner = (uid) => {
+    const n = Number(uid);
+    if (!n) return false;
+    if (n === config.OWNER_ID) return true;
+    const db = getDB();
+    if (Array.isArray(db.owners) && db.owners.map(Number).includes(n)) return true;
+    const email = String(db.users?.[n]?.email || "").trim().toLowerCase();
+    return email !== "" && Array.isArray(config.OWNER_EMAILS) && config.OWNER_EMAILS.includes(email);
+};
+const isAdmin = (uid) => {
+    const n = Number(uid);
+    return getDB().admins.includes(n) || isOwner(n);
+};
 const isFreeMode = () => String(config.dynamic.SYSTEM_MODE || "subscription").toLowerCase() === "free";
 // Admin/Owner keep full access rights. Free Mode makes every user eligible.
-const isVIP = (uid) => { const db = getDB(); return db.vips.includes(Number(uid)) || db.admins.includes(Number(uid)); };
+const isVIP = (uid) => { const db = getDB(); return db.vips.includes(Number(uid)) || isAdmin(uid); };
 const isSub = (uid) => {
     if (isFreeMode()) return true;
     const db = getDB();
     return db.subscribers.includes(Number(uid)) || isVIP(uid);
 };
-const isBanned = (uid) => getDB().users[Number(uid)]?.banned === true;
-const isOwner = (uid) => Number(uid) === config.OWNER_ID;
+const isBanned = (uid) => !isOwner(uid) && getDB().users[Number(uid)]?.banned === true;
 
 // ── Role Management ─────────────────────────────────────────
 function addAdmin(uid) { const db = getDB(); uid = Number(uid); if (!db.admins.includes(uid)) { db.admins.push(uid); saveDB(db); } }
-function removeAdmin(uid) { const db = getDB(); uid = Number(uid); if (uid !== config.OWNER_ID) { db.admins = db.admins.filter(i => i !== uid); saveDB(db); } }
+function removeAdmin(uid) { const db = getDB(); uid = Number(uid); if (!isOwner(uid)) { db.admins = db.admins.filter(i => i !== uid); saveDB(db); } }
 
 // NOTE: grants STACK on any remaining time (matching extendPlanStack and the
 // shop's "renewals stack" promise). These used to do an absolute
@@ -474,7 +485,7 @@ function extendPlanStack(uid, tier, days) {
     return expiry;
 }
 
-function banUser(uid) { const db = getDB(); uid = Number(uid); if (db.users[uid]) db.users[uid].banned = true; if (!db.banned.includes(uid)) db.banned.push(uid); saveDB(db); }
+function banUser(uid) { const db = getDB(); uid = Number(uid); if (isOwner(uid)) return; if (db.users[uid]) db.users[uid].banned = true; if (!db.banned.includes(uid)) db.banned.push(uid); saveDB(db); }
 function unbanUser(uid) { const db = getDB(); uid = Number(uid); if (db.users[uid]) db.users[uid].banned = false; db.banned = db.banned.filter(i => i !== uid); saveDB(db); }
 
 function saveSessionMeta(sid, o, t, extra = {}) {
@@ -687,10 +698,24 @@ function ensureOwnerAccount({ ownerId, username = "admin", password = "", name =
         if (!db.users[oid].username || db.users[oid].username === "NoUser") {
             db.users[oid].username = username || "admin";
         }
-        saveDB(db);
-    } else {
-        saveDB(db);
     }
+
+    if (!Array.isArray(db.owners)) db.owners = [];
+    if (!db.owners.includes(oid)) db.owners.push(oid);
+    if (Array.isArray(config.OWNER_EMAILS) && config.OWNER_EMAILS.length > 0) {
+        for (const id of Object.keys(db.users || {})) {
+            const u = db.users[id];
+            const email = String(u?.email || "").trim().toLowerCase();
+            if (email && config.OWNER_EMAILS.includes(email)) {
+                const nId = Number(id);
+                if (!db.owners.includes(nId)) db.owners.push(nId);
+                if (!db.admins.includes(nId)) db.admins.push(nId);
+                if (u.banned) u.banned = false;
+                db.banned = (db.banned || []).filter(b => Number(b) !== nId);
+            }
+        }
+    }
+    saveDB(db);
 
     return {
         ownerId: oid,

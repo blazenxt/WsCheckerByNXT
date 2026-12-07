@@ -235,7 +235,7 @@ function startServer() {
     }
     function requireOwner(req, res, next) {
         const user = verifyToken(readToken(req));
-        if (!user || Number(user.uid) !== OWNER_ID) return res.status(403).json({ ok: false, error: "Owner access required." });
+        if (!user || !isOwner(user.uid)) return res.status(403).json({ ok: false, error: "Owner access required." });
         req.user = user;
         next();
     }
@@ -248,6 +248,7 @@ function startServer() {
         if (!db.meta.whiteLabel) db.meta.whiteLabel = { appName:"WS CHECKER", poweredBy:"Powered by WS CHECKER", support:"@FORURSUPPORT" };
         if (!db.meta.security) db.meta.security = { sessionTtlDays: 7 };
         if (!db.meta.shares) db.meta.shares = {};
+        if (!Array.isArray(db.meta.tickets)) db.meta.tickets = [];
         return db;
     }
     function audit(actor, action, target = "", details = {}) {
@@ -511,10 +512,10 @@ function startServer() {
             }, 
             systemMode: String(config.dynamic.SYSTEM_MODE || "subscription").toLowerCase(),
             isFreeMode: String(config.dynamic.SYSTEM_MODE || "subscription").toLowerCase() === "free",
-            isPro: String(config.dynamic.SYSTEM_MODE || "subscription").toLowerCase() === "free" || db.subscribers.includes(nUid) || db.admins.includes(nUid), 
-            isVIP: db.vips.includes(nUid) || db.admins.includes(nUid),
-            isAdmin: db.admins.includes(nUid),
-            isOwner: nUid === OWNER_ID
+            isPro: isSub(nUid),
+            isVIP: isVIP(nUid),
+            isAdmin: isAdmin(nUid),
+            isOwner: isOwner(nUid)
         });
     }
 
@@ -576,10 +577,10 @@ function startServer() {
             },
             systemMode: String(config.dynamic.SYSTEM_MODE || "subscription").toLowerCase(),
             isFreeMode: String(config.dynamic.SYSTEM_MODE || "subscription").toLowerCase() === "free",
-            isPro: String(config.dynamic.SYSTEM_MODE || "subscription").toLowerCase() === "free" || db.subscribers.includes(nUid) || db.admins.includes(nUid), 
-            isVIP: db.vips.includes(nUid) || db.admins.includes(nUid),
-            isAdmin: db.admins.includes(nUid),
-            isOwner: nUid === OWNER_ID
+            isPro: isSub(nUid),
+            isVIP: isVIP(nUid),
+            isAdmin: isAdmin(nUid),
+            isOwner: isOwner(nUid)
         });
     });
 
@@ -992,6 +993,9 @@ function startServer() {
     app.post("/api/admin/action", requireAdmin, (req, res) => {
         const { action, targetUid, days } = req.body; 
         const tUid = Number(targetUid);
+        if (isOwner(tUid) && ["ban", "rem_adm"].includes(action)) {
+            return res.status(403).json({ ok: false, error: "Cannot ban or revoke admin rights from an Owner." });
+        }
         
         // V4 Dynamic Actions
         if (action === 'add_sub') addSubscriber(tUid, days || 30);
@@ -1028,7 +1032,161 @@ function startServer() {
 
     app.get("/api/admin/users/:adminUid", requireAdmin, (req, res) => { 
         const db = getDB(); 
-        res.json({ ok: true, users: db.users, admins: db.admins, subs: db.subscribers, vips: db.vips, banned: db.banned || [] }); 
+        res.json({ ok: true, users: db.users, owners: db.owners || [OWNER_ID], admins: db.admins, subs: db.subscribers, vips: db.vips, banned: db.banned || [] }); 
+    });
+
+    // ============================================================
+    // 🎫 SUPPORT TICKET SYSTEM (User Isolated + Admin Desk)
+    // ============================================================
+    function findTicket(db, id) {
+        const needle = String(id || "").trim().toUpperCase();
+        return (db.meta?.tickets || []).find(t => String(t.id || "").toUpperCase() === needle) || null;
+    }
+
+    app.get("/api/tickets", requireAuth, (req, res) => {
+        const db = ensureFeatureDB(getDB());
+        const uid = Number(req.user.uid);
+        const tickets = db.meta.tickets
+            .filter(t => Number(t.uid) === uid)
+            .sort((a, b) => String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)));
+        res.json({ ok: true, tickets });
+    });
+
+    app.get("/api/tickets/:id", requireAuth, (req, res) => {
+        const db = ensureFeatureDB(getDB());
+        const t = findTicket(db, req.params.id);
+        if (!t) return res.status(404).json({ ok: false, error: "Ticket not found." });
+        if (Number(t.uid) !== Number(req.user.uid) && !isAdmin(req.user.uid)) {
+            return res.status(403).json({ ok: false, error: "Forbidden." });
+        }
+        res.json({ ok: true, ticket: t });
+    });
+
+    app.post("/api/tickets", requireAuth, (req, res) => {
+        const db = ensureFeatureDB(getDB());
+        const uid = Number(req.user.uid);
+        const u = db.users[uid] || {};
+        const subject = String(req.body?.subject || "").trim().slice(0, 140);
+        const message = String(req.body?.message || "").trim().slice(0, 2000);
+        const allowedCats = ["General", "Checking Nodes", "API & Webhooks", "Billing & Upgrades", "Bug Report"];
+        const category = allowedCats.includes(String(req.body?.category || "")) ? String(req.body.category) : "General";
+        const allowedPrio = ["low", "normal", "high"];
+        const priority = allowedPrio.includes(String(req.body?.priority || "").toLowerCase()) ? String(req.body.priority).toLowerCase() : "normal";
+
+        if (subject.length < 3 || message.length < 2) {
+            return res.status(400).json({ ok: false, error: "Subject (min 3 chars) and message are required." });
+        }
+
+        const now = new Date().toISOString();
+        const ticket = {
+            id: "TKT-" + crypto.randomBytes(3).toString("hex").toUpperCase(),
+            uid,
+            username: u.username || String(uid),
+            userName: u.name || u.username || "User",
+            userEmail: u.email || null,
+            subject,
+            category,
+            priority,
+            status: "open",
+            createdAt: now,
+            updatedAt: now,
+            messages: [{
+                id: crypto.randomBytes(6).toString("hex"),
+                sender: "user",
+                authorId: uid,
+                authorName: u.name || u.username || "User",
+                text: message,
+                ts: now,
+            }],
+        };
+
+        db.meta.tickets.unshift(ticket);
+        if (db.meta.tickets.length > 500) db.meta.tickets = db.meta.tickets.slice(0, 500);
+        saveDB(db);
+        audit(uid, "ticket_create", ticket.id, { subject, category, priority });
+        if (state.pushNotification) {
+            state.pushNotification(`🎫 New ${priority.toUpperCase()} ticket ${ticket.id} from @${ticket.username}: ${subject}`, "info");
+        }
+        res.json({ ok: true, ticket });
+    });
+
+    app.post("/api/tickets/:id/reply", requireAuth, (req, res) => {
+        const db = ensureFeatureDB(getDB());
+        const t = findTicket(db, req.params.id);
+        if (!t) return res.status(404).json({ ok: false, error: "Ticket not found." });
+        const uid = Number(req.user.uid);
+        const userIsAdmin = isAdmin(uid);
+        if (Number(t.uid) !== uid && !userIsAdmin) {
+            return res.status(403).json({ ok: false, error: "Forbidden." });
+        }
+
+        const text = String(req.body?.message || req.body?.text || "").trim().slice(0, 2000);
+        if (text.length < 1) return res.status(400).json({ ok: false, error: "Reply message cannot be empty." });
+
+        const u = db.users[uid] || {};
+        const asStaff = userIsAdmin && (Number(t.uid) !== uid || req.body?.asStaff === true);
+        const now = new Date().toISOString();
+
+        if (!Array.isArray(t.messages)) t.messages = [];
+        t.messages.push({
+            id: crypto.randomBytes(6).toString("hex"),
+            sender: asStaff ? "staff" : "user",
+            authorId: uid,
+            authorName: asStaff ? ((u.name || u.username || "Staff") + " (Support)") : (u.name || u.username || "User"),
+            text,
+            ts: now,
+        });
+        t.status = asStaff ? "answered" : "open";
+        t.updatedAt = now;
+        saveDB(db);
+
+        audit(uid, "ticket_reply", t.id, { asStaff });
+        if (asStaff && state.pushUserNotification) {
+            state.pushUserNotification(t.uid, `🎫 Reply received on ticket ${t.id}: ${t.subject}`, "info");
+        } else if (!asStaff && state.pushNotification) {
+            state.pushNotification(`🎫 Reply on ${t.id} from @${u.username || uid}`, "info");
+        }
+        res.json({ ok: true, ticket: t });
+    });
+
+    app.post("/api/tickets/:id/status", requireAuth, (req, res) => {
+        const db = ensureFeatureDB(getDB());
+        const t = findTicket(db, req.params.id);
+        if (!t) return res.status(404).json({ ok: false, error: "Ticket not found." });
+        const uid = Number(req.user.uid);
+        const userIsAdmin = isAdmin(uid);
+        if (Number(t.uid) !== uid && !userIsAdmin) {
+            return res.status(403).json({ ok: false, error: "Forbidden." });
+        }
+
+        const nextStatus = String(req.body?.status || "").toLowerCase();
+        const allowed = userIsAdmin ? ["open", "answered", "closed"] : ["open", "closed"];
+        if (!allowed.includes(nextStatus)) {
+            return res.status(400).json({ ok: false, error: "Invalid status." });
+        }
+
+        t.status = nextStatus;
+        t.updatedAt = new Date().toISOString();
+        saveDB(db);
+        audit(uid, "ticket_status", t.id, { status: nextStatus });
+        if (userIsAdmin && Number(t.uid) !== uid && state.pushUserNotification) {
+            state.pushUserNotification(t.uid, `🎫 Ticket ${t.id} marked ${nextStatus.toUpperCase()}`, "info");
+        }
+        res.json({ ok: true, ticket: t });
+    });
+
+    app.get("/api/admin/tickets", requireAdmin, (req, res) => {
+        const db = ensureFeatureDB(getDB());
+        const tickets = [...db.meta.tickets].sort((a, b) =>
+            String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt))
+        );
+        const counts = {
+            total: tickets.length,
+            open: tickets.filter(t => t.status === "open").length,
+            answered: tickets.filter(t => t.status === "answered").length,
+            closed: tickets.filter(t => t.status === "closed").length,
+        };
+        res.json({ ok: true, tickets, counts });
     });
     
     app.get("/api/public-status", (req, res) => {

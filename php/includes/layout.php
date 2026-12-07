@@ -195,15 +195,17 @@ function render_app_start(string $title, string $activePath, array $ctx): void
         'Account & API' => [
             ['/profile',   'Account & API', 'key'],
             ['/docs',      'API Docs', 'code'],
+            ['/tickets',   'Support Tickets', 'chat'],
         ],
     ];
 
     if ($isAdmin) {
         $navGroups['Administration'] = [
-            ['/admin',    'Admin Console', 'shield'],
-            ['/vouchers', 'Vouchers', 'ticket'],
-            ['/proxies',  'Proxy Pool', 'globe'],
-            ['/audit',    'Audit Logs', 'file'],
+            ['/admin',         'Admin Console', 'shield'],
+            ['/admin-tickets', 'Ticket Desk', 'chat'],
+            ['/vouchers',      'Vouchers', 'ticket'],
+            ['/proxies',       'Proxy Pool', 'globe'],
+            ['/audit',         'Audit Logs', 'file'],
         ];
     }
 
@@ -317,6 +319,7 @@ function render_app_end(array $ctx, array $scripts = []): void
     <footer class="workspace-footer">
       <span><?= e($brand['footer']) ?></span>
       <div class="footer-links">
+        <a href="/tickets">Support</a>
         <a href="/docs">API Docs</a>
         <a href="/profile">Account &amp; API</a>
         <a href="/status">Status</a>

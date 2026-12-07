@@ -125,7 +125,7 @@ const config = {
     DB_FILE: env("DB_FILE", "users.json"),
     BRAND_NAME: "WS CHECKER",
     BRAND_VER: "v2.0.0",
-    WA_BROWSER: ["Ubuntu", "Chrome", "20.0.04"],
+    WA_BROWSER: ["Mac OS", "Chrome", "14.4.1"],
 
     // ── WhatsApp Session Pairing (branded code) ────────────────
     CUSTOM_PAIRING_CODE: env("CUSTOM_PAIRING_CODE", "BLAZENXT").toUpperCase().replace(/[^A-Z0-9]/g, ""),

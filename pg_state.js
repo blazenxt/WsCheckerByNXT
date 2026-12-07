@@ -23,7 +23,21 @@ const fs = require("fs");
 const path = require("path");
 
 const pgStore = require("./pg_store");
-const { proto, BufferJSON, initAuthCreds } = require("@whiskeysockets/baileys");
+
+let _baileysMod = null;
+async function loadBaileys() {
+    if (_baileysMod) return _baileysMod;
+    try { _baileysMod = require("@whiskeysockets/baileys"); }
+    catch (err) {
+        if (err && err.code === "ERR_REQUIRE_ASYNC_MODULE") _baileysMod = await import("@whiskeysockets/baileys");
+        else throw err;
+    }
+    return _baileysMod;
+}
+function getBaileysSync() {
+    if (!_baileysMod) _baileysMod = require("@whiskeysockets/baileys");
+    return _baileysMod;
+}
 
 // Postgres is the active persistent layer once the store booted.
 function active() {
@@ -32,11 +46,13 @@ function active() {
 
 // ── BufferJSON-safe doc encode/decode (mirrors Baileys file store) ──
 function encDoc(doc) {
+    const { BufferJSON } = getBaileysSync();
     // Serialize once with BufferJSON.replacer, then hand PG a pure-JSON tree.
     return JSON.parse(JSON.stringify(doc, BufferJSON.replacer));
 }
 function decDoc(obj) {
     if (!obj) return null;
+    const { BufferJSON } = getBaileysSync();
     return JSON.parse(JSON.stringify(obj), BufferJSON.reviver);
 }
 
@@ -55,6 +71,7 @@ function keyFor(sessionId, isSystem = false) {
 
 async function makeWAAuth(sessionId, isSystem = false) {
     if (!active()) return null;
+    const { proto, initAuthCreds } = await loadBaileys();
     const prefix = isSystem ? "syswa:" : "wa:";
     let e = reg.get(sessionId);
     if (!e) {
@@ -96,6 +113,28 @@ async function makeWAAuth(sessionId, isSystem = false) {
                     }
                 }
                 scheduleFlush(sessionId, e, 1200);
+            },
+            clear: async () => {
+                e.doc.keys = {};
+                scheduleFlush(sessionId, e, 300);
+            },
+            list: async function* (type) {
+                const bucket = e.doc.keys[type];
+                if (!bucket) return;
+                for (const id of Object.keys(bucket)) {
+                    let value = bucket[id];
+                    if (type === "app-state-sync-key" && value) {
+                        try { value = proto.Message.AppStateSyncKeyData.fromObject(value); } catch (_) {}
+                    }
+                    if (value !== null && value !== undefined) yield [id, value];
+                }
+            },
+            listIds: async function* (type) {
+                const bucket = e.doc.keys[type];
+                if (!bucket) return;
+                for (const id of Object.keys(bucket)) {
+                    if (bucket[id] !== null && bucket[id] !== undefined) yield id;
+                }
             },
         },
     };
@@ -175,10 +214,15 @@ async function flushAllWA() {
 }
 
 // One-time migration: import a legacy session_<id> folder into Postgres.
-const FILE_CATEGORIES = ["app-state-sync-key", "app-state-sync-version", "sender-key", "session", "pre-key"];
+const FILE_CATEGORIES = [
+    "sender-key-memory", "app-state-sync-version", "app-state-sync-key",
+    "sender-key", "lid-mapping", "device-list", "identity-key",
+    "tctoken", "session", "pre-key",
+];
 async function importSessionDir(sessionId, dir, isSystem = false) {
     if (!active()) return false;
     try {
+        const { BufferJSON, initAuthCreds } = await loadBaileys();
         let creds = null;
         const keys = {};
         const files = fs.readdirSync(dir);

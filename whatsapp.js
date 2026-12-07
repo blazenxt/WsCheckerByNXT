@@ -5,13 +5,6 @@
 
 "use strict";
 
-const {
-    default: makeWASocket,
-    useMultiFileAuthState,
-    fetchLatestBaileysVersion,
-    makeCacheableSignalKeyStore,
-    DisconnectReason,
-} = require("@whiskeysockets/baileys");
 const pino   = require("pino");
 const fs     = require("fs");
 const path   = require("path");
@@ -21,6 +14,24 @@ const config = require("./config");
 const state  = require("./state");
 const proxyManager = require("./proxy_manager");
 const pgState = require("./pg_state");
+
+let _baileysMod = null;
+let DisconnectReason = { forbidden: 403, loggedOut: 401, unavailableService: 503, connectionReplaced: 440 };
+async function loadBaileys() {
+    if (_baileysMod) return _baileysMod;
+    try {
+        _baileysMod = require("@whiskeysockets/baileys");
+    } catch (err) {
+        if (err && err.code === "ERR_REQUIRE_ASYNC_MODULE") _baileysMod = await import("@whiskeysockets/baileys");
+        else throw err;
+    }
+    if (_baileysMod?.DisconnectReason) DisconnectReason = _baileysMod.DisconnectReason;
+    try {
+        const pkgVer = require("@whiskeysockets/baileys/package.json").version;
+        console.log(`📦 [WA] Baileys engine v${pkgVer} loaded`);
+    } catch (_) {}
+    return _baileysMod;
+}
 
 // ── Warn/error logger (surfaces Baileys errors & acks without debug spam) ──
 const silentLogger = pino({ level: "warn" });
@@ -153,6 +164,9 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
     const sessDir = SESSION_DIR(sessionId, isSystem);
 
     try {
+        const baileys = await loadBaileys();
+        const makeWASocket = baileys.default || baileys.makeWASocket;
+        const { useMultiFileAuthState, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, Browsers } = baileys;
         const usePG = pgState.active();
         let authState, saveCreds;
         if (usePG) {
@@ -187,10 +201,11 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
                 creds: authState.creds,
                 keys: makeCacheableSignalKeyStore(authState.keys, silentLogger),
             },
-            browser: config.WA_BROWSER,
+            browser: Browsers?.macOS ? Browsers.macOS("Chrome") : config.WA_BROWSER,
             printQRInTerminal: false,
             syncFullHistory: false,
             markOnlineOnConnect: false,
+            enableAutoSessionRecreation: true,
             connectTimeoutMs: 60_000,
             defaultQueryTimeoutMs: 60_000,
             keepAliveIntervalMs: 20_000,
@@ -240,10 +255,20 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
 
         // ── Connection Update ─────────────────────────────────
         sock.ev.on("connection.update", async (update) => {
-            const { connection, lastDisconnect } = update;
+            const { connection, lastDisconnect, reachoutTimeLock } = update;
+
+            if (reachoutTimeLock?.isActive) {
+                const ends = reachoutTimeLock.timeEnforcementEnds ? new Date(reachoutTimeLock.timeEnforcementEnds).toISOString() : "unknown";
+                const msg = `Reachout timelock active (${reachoutTimeLock.enforcementType || "restricted"}) until ${ends}`;
+                console.warn(`⏳ [WA] [${sessionId}] ${msg}`);
+                if (isSystem) saveSystemWaMeta(sessionId, requesterInfo.id, sessionType, { lastError: msg });
+                else saveSessionMeta(sessionId, requesterInfo.id, sessionType, { lastError: msg });
+                notifyAdmins(`⏳ ${sessionId}: ${msg}`, "error", false);
+            }
 
             if (connection === "open") {
                 _clearReconnect(sessionId);
+                sock._openedAt = Date.now();
                 state.setSession(sessionId, { status: "Connected", isSystem, connectedAt: Date.now(), proxyId: proxyInfo?.id || null, proxy: proxyInfo?.masked || null });
                 if (proxyInfo?.url) proxyManager.markProxyResult(proxyInfo.url, true, Date.now() - (state.sessions[sessionId]?.startedAt || Date.now()));
                 const metaExtra = { proxyId: proxyInfo?.id || null, proxy: proxyInfo?.masked || null, banFlag: false, bannedAt: null, lastError: null };
@@ -252,8 +277,28 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
                 if (usePG) pgState.flushSession(sessionId).catch(() => {});
                 console.log(`✅ [WA] ${isSystem ? "System/OTP" : "Node"} Active [${sessionId}] (${sock.user?.id || "unknown"}${sock.user?.lid ? " / lid=" + sock.user.lid : ""})`);
 
+                // Never blast an immediate cold WhatsApp DM when linking/opening; push to web bell only.
                 if (!silent) {
-                    notifyAdmins(`🟢 ${isSystem ? "System OTP Sender" : "Node"} Online: ${sessionType.toUpperCase()} (${sessionId}) by ${requesterInfo.name}`, "success");
+                    notifyAdmins(`🟢 ${isSystem ? "System OTP Sender" : "Node"} Online: ${sessionType.toUpperCase()} (${sessionId}) by ${requesterInfo.name}`, "success", false);
+                }
+
+                // Read-only reachout timelock check on system/OTP senders after initial sync settles.
+                if (isSystem && typeof sock.fetchAccountReachoutTimelock === "function") {
+                    setTimeout(async () => {
+                        try {
+                            if (_shuttingDown || state.sessions[sessionId]?.sock !== sock) return;
+                            const tl = await sock.fetchAccountReachoutTimelock();
+                            if (tl?.isActive) {
+                                const ends = tl.timeEnforcementEnds ? new Date(tl.timeEnforcementEnds).toISOString() : "unknown";
+                                const msg = `WhatsApp reachout timelock active (${tl.enforcementType || "restricted"}) until ${ends}`;
+                                console.warn(`⏳ [WA] System/OTP [${sessionId}] ${msg}`);
+                                saveSystemWaMeta(sessionId, requesterInfo.id, sessionType, { lastError: msg });
+                                notifyAdmins(`⏳ System OTP Sender ${sessionId}: ${msg}`, "error", false);
+                            } else {
+                                console.log(`🔓 [WA] System/OTP [${sessionId}] reachout timelock clear (${tl?.enforcementType || "DEFAULT"}).`);
+                            }
+                        } catch (_) {}
+                    }, 4000).unref();
                 }
             }
 
@@ -647,6 +692,11 @@ function isCooling463(sock, jid) {
 
 async function sendHumanLike(sock, jid, payload, timeoutMs = 15000) {
     return enqueueSystemSend(async () => {
+        const openedAt = sock?._openedAt || 0;
+        const settleLeft = 10000 - (Date.now() - openedAt);
+        if (openedAt && settleLeft > 0 && settleLeft <= 10000) {
+            await new Promise(r => setTimeout(r, settleLeft));
+        }
         const cleanPayload = (payload && typeof payload.text === "string" && payload.linkPreview === undefined)
             ? { ...payload, linkPreview: null }
             : payload;

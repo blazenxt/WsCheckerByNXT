@@ -17,7 +17,7 @@ const {
     getDB, saveDB, isAdmin, isVIP, isSub, isBanned, isOwner, setWebhook, setUserLang, 
     addSubscriber, removeSubscriber, addVIP, removeVIP, 
     banUser, unbanUser, addAdmin, removeAdmin, 
-    getStats, generateApiKey, getUidByApiKey, 
+    getStats, makeApiKey, generateApiKey, getUidByApiKey, 
     setMaintenance, createVoucher, redeemVoucher, storageInfo, restoreDatabase,
     findUserByLogin, verifyUserPassword, registerWebUser, changeUserPassword
 } = require("./database");
@@ -863,7 +863,7 @@ function startServer() {
     app.post("/api/webhook/test", requireAuth, async (req,res)=>{ const db=ensureFeatureDB(getDB()); const u=db.users[req.user.uid]; if(!u?.webhookUrl) return res.status(400).json({ok:false,error:'Webhook URL not set'}); let ok=false, status=0, error=''; try{ const r=await fetch(u.webhookUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:'test',userId:req.user.uid,ts:new Date().toISOString()})}); ok=r.ok; status=r.status; }catch(e){ error=e.message; } const log={id:Date.now(),ts:new Date().toISOString(),ok,status,error,type:'test'}; if(!db.meta.webhookLogs[String(req.user.uid)]) db.meta.webhookLogs[String(req.user.uid)]=[]; db.meta.webhookLogs[String(req.user.uid)].unshift(log); saveDB(db); res.json({ok,log}); });
 
     app.post("/api/api-key/revoke", requireAuth, (req,res)=>{ const db=getDB(); if(db.users[req.user.uid]) db.users[req.user.uid].apiKey=null; saveDB(db); audit(req.user.uid,'api_key_revoke',req.user.uid); res.json({ok:true}); });
-    app.post("/api/api-key/secondary", requireAuth, (req,res)=>{ const {db,u}=userFeature(req.user.uid); const days=req.body.expiry==="7"?7:(req.body.expiry==="30"?30:null); const key='B3AST2-'+crypto.randomBytes(18).toString('base64url').toUpperCase(); u.apiKeys.unshift({key,createdAt:new Date().toISOString(),expiresAt:days?Date.now()+days*86400000:null,active:true}); saveDB(db); audit(req.user.uid,'api_key_secondary',req.user.uid,{days}); res.json({ok:true,key,expiresInDays:days}); });
+    app.post("/api/api-key/secondary", requireAuth, (req,res)=>{ if (!isSub(req.user.uid)) return res.status(403).json({ ok: false, error: "PRO/VIP required." }); const {db,u}=userFeature(req.user.uid); const days=req.body.expiry==="7"?7:(req.body.expiry==="30"?30:null); const key=makeApiKey(); u.apiKeys.unshift({key,createdAt:new Date().toISOString(),expiresAt:days?Date.now()+days*86400000:null,active:true}); saveDB(db); audit(req.user.uid,'api_key_secondary',req.user.uid,{days}); res.json({ok:true,key,expiresInDays:days}); });
 
     app.get("/api/files", requireAuth, (req,res)=>{ const {u}=userFeature(req.user.uid); res.json({ok:true,files:u.files||[]}); });
     app.post("/api/share-result", requireAuth, (req,res)=>{ const db=ensureFeatureDB(getDB()); const id=crypto.randomBytes(8).toString('hex'); const payload={id,uid:req.user.uid,createdAt:new Date().toISOString(),expiresAt:Date.now()+86400000,results:state.lastResults[req.user.uid]||{reg:[],unreg:[],failed:[]}}; db.meta.shares[id]=payload; saveDB(db); audit(req.user.uid,'share_create',id); res.json({ok:true,id,url:`/share/${id}`}); });

@@ -485,9 +485,13 @@ function saveSessionMeta(sid, o, t, extra = {}) {
 }
 function deleteSessionMeta(sid) { const db = getDB(); delete db.sessionMeta[sid]; saveDB(db); }
 
+function makeApiKey() {
+    return "BLAZE-" + crypto.randomBytes(16).toString("hex").toUpperCase();
+}
+
 function generateApiKey(uid, expiresInDays = null) {
     const db = getDB(); uid = Number(uid); if (!db.users[uid]) return null;
-    const key = "B3AST-" + crypto.randomBytes(24).toString("base64url").toUpperCase();
+    const key = makeApiKey();
     db.users[uid].apiKey = key;
     db.users[uid].apiKeyCreatedAt = new Date().toISOString();
     db.users[uid].apiKeyExpiry = expiresInDays ? Date.now() + Number(expiresInDays) * 86400000 : null;
@@ -728,7 +732,7 @@ module.exports = {
     isAdmin, isSub, isVIP, isFreeMode, isBanned, isOwner, 
     addAdmin, removeAdmin, addSubscriber, removeSubscriber, addVIP, removeVIP, 
     banUser, unbanUser, createVoucher, redeemVoucher, 
-    generateApiKey, getUidByApiKey, setWebhook, setUserLang, getUserLang,
+    makeApiKey, generateApiKey, getUidByApiKey, setWebhook, setUserLang, getUserLang,
     setMaintenance, saveSessionMeta, deleteSessionMeta, generateWebPass, verifyWebPass, getStats,
     ensureUserRow, extendPlanStack, revokePlanDays, openSupport, isSupportOpen, closeSupport,
     hashUserPassword, verifyUserPassword, findUserByLogin, registerWebUser, changeUserPassword, ensureOwnerAccount,

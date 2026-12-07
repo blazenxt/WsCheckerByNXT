@@ -125,10 +125,10 @@ function app_context(): array
     }
     $brandDefaults = [
         'appName' => 'WS CHECKER',
-        'poweredBy' => 'WS CHECKER Engine v2',
+        'poweredBy' => 'WS CHECKER',
         'support' => '',
         'customDomain' => '',
-        'footer' => 'WS CHECKER v2 · Multi-Page Operations Suite',
+        'footer' => '© ' . date('Y') . ' WS CHECKER. All rights reserved.',
         'primaryColor' => '#16a34a',
         'logoData' => '',
     ];

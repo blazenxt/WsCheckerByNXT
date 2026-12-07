@@ -44,7 +44,7 @@ function render_head(string $title, array $brand): void
     $accent = sanitize_hex_color($brand['primaryColor'] ?? '#16a34a', '#16a34a');
     $appName = (string)($brand['appName'] ?? 'WS CHECKER');
     $csrf = csrf_token();
-    $ver = '20261207';
+    $ver = '202612072';
     ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
@@ -127,10 +127,14 @@ function render_public_end(array $ctx): void
   <footer class="pub-footer">
     <div class="pub-footer-inner">
       <span><?= e($brand['footer']) ?></span>
-      <span class="footer-meta">
-        <span class="status-dot <?= $maint ? 'warn' : 'online' ?>"></span>
-        <?= $maint ? 'Maintenance active' : 'Operational' ?>
-      </span>
+      <div class="footer-links">
+        <a href="/status">Status</a>
+        <a href="/changelog">Changelog</a>
+        <span class="footer-meta">
+          <span class="status-dot <?= $maint ? 'warn' : 'online' ?>"></span>
+          <?= $maint ? 'Maintenance' : 'All systems operational' ?>
+        </span>
+      </div>
     </div>
   </footer>
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
@@ -333,7 +337,11 @@ function render_app_end(array $ctx, array $scripts = []): void
 
     <footer class="workspace-footer">
       <span><?= e($brand['footer']) ?></span>
-      <span class="muted">PHP 8.2 MPA</span>
+      <div class="footer-links">
+        <a href="/help">Help &amp; Support</a>
+        <a href="/docs">API Docs</a>
+        <a href="/status">Status</a>
+      </div>
     </footer>
   </div>
 

@@ -642,6 +642,22 @@ a {
   gap: 8px;
 }
 
+.footer-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.footer-links a {
+  color: var(--text-muted);
+  transition: color 0.15s;
+}
+
+.footer-links a:hover {
+  color: var(--text);
+}
+
 /* ---------- Landing & Auth Cards ---------- */
 .hero-split {
   display: grid;

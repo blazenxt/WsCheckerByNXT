@@ -12,11 +12,11 @@ if ($isLoggedIn) {
 
 $releases = [
     [
-        'ver' => 'v2.1 · Full Multi-Page Rebuild',
+        'ver' => 'v2.1 · Workspace Refresh',
         'date' => 'December 2026',
         'badge' => 'Latest',
         'items' => [
-            'Brand-new Studio Dark and Light multi-page interface with persistent sidebar navigation.',
+            'Refreshed Studio Dark and Light interface with cleaner layout and responsive sidebar navigation.',
             'Strict per-user isolation across sessions, check queues, saved lists, and telemetry views.',
             'Role-scoped administration tools, improved voucher management, and secondary API key controls.',
         ],

@@ -100,10 +100,8 @@ const state = {
     },
     
     getConnectedSocks() { return Object.values(this.sessions).filter(s => s.status === "Connected").map(s => s.sock); },
-    getPrivateSocks(ownerId) { return Object.values(this.sessions).filter(s => s.status === "Connected" && s.owner === ownerId && s.type !== "otp").map(s => s.sock); },
+    getPrivateSocks(ownerId) { return Object.values(this.sessions).filter(s => s.status === "Connected" && s.owner === ownerId).map(s => s.sock); },
     getPublicSocks() { return Object.values(this.sessions).filter(s => s.status === "Connected" && s.type === "public").map(s => s.sock); },
-    getOtpSocks() { return Object.values(this.sessions).filter(s => s.status === "Connected" && s.type === "otp").map(s => s.sock); },
-    getAdminSocks(adminIds = []) { return Object.values(this.sessions).filter(s => s.status === "Connected" && adminIds.includes(Number(s.owner))).map(s => s.sock); },
     
     getActiveSocksForUser(ownerId) {
         // V4 Logic: Prioritizes private nodes. If none available, falls back to public.

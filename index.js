@@ -11,7 +11,7 @@ const fs = require("fs");
 
 const config = require("./config");
 const { initDB, syncDB, ensureOwnerAccount } = require("./database");
-const { loadSavedSessions, notifyAdminsWA, closeAllSockets } = require("./whatsapp");
+const { loadSavedSessions, closeAllSockets } = require("./whatsapp");
 const { startServer } = require("./web_server");
 const state = require("./state");
 
@@ -63,8 +63,6 @@ async function main() {
         ownerId: config.OWNER_ID,
         username: config.ADMIN_USERNAME,
         password: config.ADMIN_PASSWORD,
-        phone: config.OWNER_PHONE,
-        email: config.OWNER_EMAIL,
         name: "Owner",
     });
     if (ownerInfo.generatedPassword) {
@@ -81,7 +79,6 @@ async function main() {
     try {
         console.log("⏳ [WhatsApp] Restoring saved nodes...");
         await loadSavedSessions();
-        state.pushNotification(`🚀 ${config.BRAND_NAME} ${config.BRAND_VER} Online`, "success");
     } catch (err) {
         console.error("❌ [WhatsApp] Node restore failed:", err.message);
     }

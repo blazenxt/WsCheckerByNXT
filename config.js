@@ -117,27 +117,14 @@ const config = {
     WEB_SECRET: resolveWebSecret(),
     DASHBOARD_URL: env("DASHBOARD_URL", defaultDashboardUrl),
     OWNER_ID: Number(env("OWNER_ID", "1")),
-    OWNER_PHONE: String(env("OWNER_PHONE", "")).replace(/[^0-9]/g, ""),
-    OWNER_EMAIL: String(env("OWNER_EMAIL", "")).trim().toLowerCase(),
     ADMIN_USERNAME: String(env("ADMIN_USERNAME", "admin")).trim(),
     ADMIN_PASSWORD: String(env("ADMIN_PASSWORD", "")),
-
-    // ── Email OTP Providers (HTTPS API for Render Free) ───────
-    EMAIL_FROM: String(env("EMAIL_FROM", "")).trim(),
-    EMAIL_FROM_NAME: String(env("EMAIL_FROM_NAME", "WS CHECKER")).trim(),
-    RESEND_API_KEY: String(env("RESEND_API_KEY", "")).trim(),
-    BREVO_API_KEY: String(env("BREVO_API_KEY", "")).trim(),
-    SENDGRID_API_KEY: String(env("SENDGRID_API_KEY", "")).trim(),
-    MAILGUN_API_KEY: String(env("MAILGUN_API_KEY", "")).trim(),
-    MAILGUN_DOMAIN: String(env("MAILGUN_DOMAIN", "")).trim(),
-    EMAIL_WEBHOOK_URL: String(env("EMAIL_WEBHOOK_URL", "")).trim(),
-    EMAIL_WEBHOOK_SECRET: String(env("EMAIL_WEBHOOK_SECRET", "")).trim(),
     PORT,
     MAX_HISTORY: 50,
     DB_FILE: env("DB_FILE", "users.json"),
     BRAND_NAME: "WS CHECKER",
     BRAND_VER: "v2.0.0",
-    WA_BROWSER: ["Mac OS", "Chrome", "14.4.1"],
+    WA_BROWSER: ["Ubuntu", "Chrome", "20.0.04"],
 
     // ── WhatsApp Session Pairing (branded code) ────────────────
     CUSTOM_PAIRING_CODE: env("CUSTOM_PAIRING_CODE", "BLAZENXT").toUpperCase().replace(/[^A-Z0-9]/g, ""),

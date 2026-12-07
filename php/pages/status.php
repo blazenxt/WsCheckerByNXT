@@ -119,11 +119,7 @@ $incLabels = [
 
 $compNamesMap = ['web' => 'Web App', 'api' => 'API Engine', 'db' => 'Database', 'nodes' => 'WA Nodes'];
 
-if ($isLoggedIn) {
-    render_app_start('System Status', '/status', $ctx);
-} else {
-    render_public_start('System Status', $ctx, '/status');
-}
+render_public_start('System Status', $ctx, '/status');
 ?>
 
 <div class="status-shell">
@@ -412,74 +408,6 @@ if ($isLoggedIn) {
       </div>
     <?php endif; ?>
   </div>
-
-  <?php if ($isLoggedIn && !$isAdmin):
-    $myNodes = (int)($uStat['myNodes'] ?? 0);
-    $myTotal = (int)($uStat['myTotalNodes'] ?? 0);
-    $poolNodes = (int)($uStat['publicPoolNodes'] ?? 0);
-    $myJobs = (int)($uStat['myRunning'] ?? 0) + (int)($uStat['myQueueCount'] ?? 0);
-  ?>
-    <div class="arena-card">
-      <div class="arena-card-head">
-        <div class="arena-card-head-title"><?= icon('wifi') ?> Your Workspace Connection</div>
-        <a href="/sessions" class="btn btn-ghost btn-sm">Manage Sessions</a>
-      </div>
-      <div class="arena-card-body">
-        <div class="stats-grid" style="margin-bottom: 0;">
-          <div class="stat-card">
-            <div class="stat-label">Linked Nodes</div>
-            <div class="stat-value mono"><?= $myNodes ?> / <?= $myTotal ?></div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Shared Pool</div>
-            <div class="stat-value mono"><?= $poolNodes ?></div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Active / Queued Jobs</div>
-            <div class="stat-value mono"><?= $myJobs ?></div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Account Plan</div>
-            <div class="stat-value" style="font-size: 18px;"><?= e(user_tier_label($auth)) ?></div>
-          </div>
-        </div>
-      </div>
-    </div>
-  <?php elseif ($isAdmin):
-    $sessList = is_array($uStat['sessions'] ?? null) ? $uStat['sessions'] : [];
-    $connNodes = count(array_filter($sessList, static fn($s) => ($s['status'] ?? '') === 'Connected'));
-    $queueCount = (int)($uStat['queue'] ?? 0);
-    $storage = is_array($uStat['storage'] ?? null) ? $uStat['storage'] : [];
-  ?>
-    <div class="arena-card">
-      <div class="arena-card-head">
-        <div class="arena-card-head-title"><?= icon('activity') ?> Cluster Infrastructure Summary</div>
-        <a href="/admin" class="btn btn-ghost btn-sm">Admin Console</a>
-      </div>
-      <div class="arena-card-body">
-        <div class="stats-grid" style="margin-bottom: 0;">
-          <div class="stat-card">
-            <div class="stat-label">Connected WA Nodes</div>
-            <div class="stat-value mono"><?= $connNodes ?> / <?= count($sessList) ?></div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Global Queue</div>
-            <div class="stat-value mono"><?= $queueCount ?></div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Backend Uptime</div>
-            <div class="stat-value mono" style="font-size: 18px;"><?= e(fmt_uptime((float)($uStat['uptime'] ?? 0))) ?></div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Database Sync</div>
-            <div class="stat-value" style="font-size: 16px;">
-              <?= !empty($storage['pgConnected']) ? 'PostgreSQL Connected' : 'Local Storage' ?>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  <?php endif; ?>
 </div>
 
 <div id="ubar-popover" class="ubar-popover" role="status" aria-hidden="true"></div>
@@ -666,8 +594,4 @@ if ($isLoggedIn) {
 })();
 </script>
 <?php
-if ($isLoggedIn) {
-    render_app_end($ctx);
-} else {
-    render_public_end($ctx);
-}
+render_public_end($ctx);

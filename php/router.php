@@ -45,17 +45,22 @@ $routes = [
     '/api'           => __DIR__ . '/pages/profile.php',
     '/docs'          => __DIR__ . '/pages/docs.php',
     '/tickets'       => __DIR__ . '/pages/tickets.php',
-    '/status'        => __DIR__ . '/pages/status.php',
-    '/admin'         => __DIR__ . '/pages/admin.php',
-    '/admin-tickets' => __DIR__ . '/pages/admin_tickets.php',
-    '/vouchers'      => __DIR__ . '/pages/vouchers.php',
-    '/proxies'   => __DIR__ . '/pages/proxies.php',
-    '/audit'     => __DIR__ . '/pages/audit.php',
+    '/status'             => __DIR__ . '/pages/status.php',
+    '/admin'              => __DIR__ . '/pages/admin.php',
+    '/admin-user'         => __DIR__ . '/pages/admin_user.php',
+    '/admin-user/notes'   => __DIR__ . '/pages/admin_user.php',
+    '/admin-user/payments'=> __DIR__ . '/pages/admin_user.php',
+    '/admin-user/scans'   => __DIR__ . '/pages/admin_user.php',
+    '/admin-user/nodes'   => __DIR__ . '/pages/admin_user.php',
+    '/admin-tickets'      => __DIR__ . '/pages/admin_tickets.php',
+    '/vouchers'           => __DIR__ . '/pages/vouchers.php',
+    '/proxies'            => __DIR__ . '/pages/proxies.php',
+    '/audit'              => __DIR__ . '/pages/audit.php',
 ];
 
 if (!isset($routes[$path])) {
     render_http_error(404, 'Page Not Found', 'The requested page does not exist.');
 }
 
-$activeRoute = $path === '/register' ? '/signup' : $path;
+$activeRoute = str_starts_with($path, '/admin-user') ? '/admin' : ($path === '/register' ? '/signup' : $path);
 require $routes[$path];

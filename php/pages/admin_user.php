@@ -132,30 +132,8 @@ $pageTitles = [
 render_app_start($pageTitles[$section] ?? 'Inspect User', '/admin', $ctx);
 ?>
 
-<div class="card" style="margin-bottom: 18px;">
-  <div class="card-header" style="margin-bottom: 12px;">
-    <div>
-      <div class="inline-form" style="margin-bottom: 4px;">
-        <a href="/admin" class="btn btn-ghost btn-sm">&larr; Admin Console</a>
-        <?php if ($inspectData): ?>
-          <span class="badge mono">#<?= e($resolvedUid) ?></span>
-          <span class="mono small muted">@<?= e((string)($inspectData['user']['username'] ?? '')) ?></span>
-        <?php endif; ?>
-      </div>
-      <h2 class="card-title">User Inspector &amp; CRM</h2>
-      <p class="card-subtitle">Search any user by 8-digit UID, @username, display name, or email</p>
-    </div>
-  </div>
-
-  <div class="crm-search-wrap" style="margin-bottom: <?= $inspectData ? '14px' : '0' ?>;">
-    <form method="GET" action="<?= e($reqPath) ?>" class="inline-form">
-      <input type="text" id="inspect-search-input" name="uid" class="input mono inline-stretch" value="<?= e($resolvedUid) ?>" placeholder="Search UID, @username, name, or email..." autocomplete="off">
-      <button type="submit" class="btn btn-primary btn-sm">Open User</button>
-    </form>
-    <div id="inspect-suggest" class="crm-suggest hidden" role="listbox" aria-label="Matching users"></div>
-  </div>
-
-  <?php if ($inspectData):
+<?php
+if ($inspectData) {
     $iu = $inspectData['user'];
     $iuNotes = is_array($iu['notes'] ?? null) ? $iu['notes'] : [];
     $iuPays = is_array($iu['payments'] ?? null) ? $iu['payments'] : [];
@@ -170,8 +148,42 @@ render_app_start($pageTitles[$section] ?? 'Inspect User', '/admin', $ctx);
     $roleTag = !empty($iuRoles['isOwner']) ? 'Owner' : (!empty($iuRoles['isAdmin']) ? 'Admin' : (!empty($iuRoles['isVIP']) ? 'VIP' : (!empty($iuRoles['isPro']) ? 'PRO' : 'Free')));
     $roleCls = !empty($iuRoles['isOwner']) || !empty($iuRoles['isAdmin']) ? 'badge-danger' : (!empty($iuRoles['isVIP']) ? 'badge-warning' : (!empty($iuRoles['isPro']) ? 'badge-success' : ''));
     $qUid = rawurlencode($resolvedUid);
-  ?>
-    <div class="crm-tabs" style="margin-bottom: 0; border-bottom: none; padding-bottom: 0;" role="navigation" aria-label="Inspector sections">
+}
+?>
+
+<div class="card" style="margin-bottom: 20px;">
+  <div class="crm-hero">
+    <div class="crm-hero-id">
+      <div style="margin-bottom: 8px;">
+        <a href="/admin" class="btn btn-ghost btn-sm">&larr; Admin Console</a>
+      </div>
+      <?php if ($inspectData): ?>
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <h2 class="card-title" style="font-size: 18px; margin: 0;"><?= e($iu['name'] ?: $iu['username']) ?></h2>
+          <span class="mono muted">@<?= e($iu['username'] ?? '') ?></span>
+          <button type="button" class="badge mono" style="cursor: pointer;" onclick="window.copyText('<?= e($resolvedUid) ?>')" title="Copy UID">#<?= e($resolvedUid) ?> <?= icon('copy') ?></button>
+          <span class="badge <?= e($roleCls) ?>"><?= e($roleTag) ?></span>
+          <?php if (!empty($iu['banned'])): ?><span class="badge badge-danger">Banned</span><?php endif; ?>
+        </div>
+      <?php else: ?>
+        <h2 class="card-title" style="font-size: 18px; margin: 0;">User Inspector</h2>
+        <p class="card-subtitle">Look up any account by 8-digit UID, @username, name, or email</p>
+      <?php endif; ?>
+    </div>
+
+    <div class="crm-hero-search">
+      <div class="crm-search-wrap" style="margin-bottom: 0;">
+        <form method="GET" action="<?= e($reqPath) ?>" class="inline-form">
+          <input type="text" id="inspect-search-input" name="uid" class="input mono inline-stretch" value="<?= e($resolvedUid) ?>" placeholder="Switch user (UID, @user, email)..." autocomplete="off">
+          <button type="submit" class="btn btn-primary btn-sm">Open</button>
+        </form>
+        <div id="inspect-suggest" class="crm-suggest hidden" role="listbox" aria-label="Matching users"></div>
+      </div>
+    </div>
+  </div>
+
+  <?php if ($inspectData): ?>
+    <div class="crm-tabs" role="navigation" aria-label="Inspector sections">
       <a href="/admin-user?uid=<?= e($qUid) ?>" class="crm-tab <?= $section === 'overview' ? 'active' : '' ?>">Overview</a>
       <a href="/admin-user/notes?uid=<?= e($qUid) ?>" class="crm-tab <?= $section === 'notes' ? 'active' : '' ?>">Notes (<?= count($iuNotes) ?>)</a>
       <a href="/admin-user/payments?uid=<?= e($qUid) ?>" class="crm-tab <?= $section === 'payments' ? 'active' : '' ?>">Payments (<?= count($iuPays) ?>)</a>
@@ -190,7 +202,7 @@ render_app_start($pageTitles[$section] ?? 'Inspect User', '/admin', $ctx);
     <div class="card-header">
       <div>
         <h2 class="card-title">Select User to Inspect</h2>
-        <p class="card-subtitle">Pick any account below to view full Overview, Notes, Payments, Scan History, and Nodes on dedicated pages</p>
+        <p class="card-subtitle">Pick any account below to open dedicated Overview, Notes, Payments, Scan History, and Nodes pages</p>
       </div>
     </div>
     <div class="table-wrap" style="max-height: 360px; overflow-y: auto;">
@@ -213,106 +225,119 @@ render_app_start($pageTitles[$section] ?? 'Inspect User', '/admin', $ctx);
     </div>
   </div>
 <?php elseif ($section === 'overview'): ?>
-  <!-- Dedicated Page 1: Overview & Quick Role Controls -->
-  <div class="card" style="margin-bottom: 18px;">
-    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap;">
-      <div>
-        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-          <h2 class="card-title" style="margin: 0;"><?= e($iu['name'] ?: $iu['username']) ?></h2>
-          <span class="mono muted">@<?= e($iu['username'] ?? '') ?></span>
-          <button type="button" class="badge mono" style="cursor: pointer;" onclick="window.copyText('<?= e($resolvedUid) ?>')" title="Copy UID">#<?= e($resolvedUid) ?> <?= icon('copy') ?></button>
-          <span class="badge <?= e($roleCls) ?>"><?= e($roleTag) ?></span>
-          <?php if (!empty($iu['banned'])): ?><span class="badge badge-danger">Banned</span><?php endif; ?>
-        </div>
-        <div class="small muted" style="margin-top: 6px; word-break: break-word;">
-          <?php if (!empty($iu['email'])): ?>Email: <strong><?= e($iu['email']) ?></strong> &middot; <?php endif; ?>
-          <?php if (!empty($iu['joinedAt'])): ?>Joined: <?= time_local($iu['joinedAt'], 'date') ?><?php endif; ?>
-          <?php if (!empty($iu['legacyUid'])): ?> &middot; Prev UID: <span class="mono">#<?= e((string)$iu['legacyUid']) ?></span><?php endif; ?>
-        </div>
-      </div>
+  <!-- Dedicated Page 1: Spacious Overview + Profile + Role Actions -->
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-label">Account Plan</div>
+      <div class="stat-value" style="font-size: 18px;"><?= e(fmt_expiry($iu)) ?></div>
+      <div class="stat-meta"><?= e($roleTag) ?> tier</div>
     </div>
-
-    <div class="crm-stats" style="margin-top: 14px;">
-      <div class="crm-stat">
-        <div class="crm-stat-label">Plan &amp; Expiry</div>
-        <div class="crm-stat-val"><?= e(fmt_expiry($iu)) ?></div>
-      </div>
-      <div class="crm-stat">
-        <div class="crm-stat-label">Checks Run</div>
-        <div class="crm-stat-val mono"><?= number_format((int)($iu['count'] ?? 0)) ?></div>
-      </div>
-      <div class="crm-stat">
-        <div class="crm-stat-label">WhatsApp Nodes</div>
-        <div class="crm-stat-val mono"><?= $waOnlineCount ?> / <?= count($iuWa) ?> online</div>
-      </div>
-      <div class="crm-stat">
-        <div class="crm-stat-label">API Key</div>
-        <div class="crm-stat-val mono"><?= !empty($iu['apiKey']) ? 'BLAZE Active' : 'None' ?><?= !empty($iu['apiKeys']) ? ' (+' . count($iu['apiKeys']) . ')' : '' ?></div>
-      </div>
-      <div class="crm-stat">
-        <div class="crm-stat-label">Saved Lists &amp; Webhook</div>
-        <div class="crm-stat-val"><?= count($iu['savedLists'] ?? []) ?> lists &middot; <?= !empty($iu['webhookUrl']) ? 'Webhook On' : 'No Webhook' ?></div>
-      </div>
-      <div class="crm-stat">
-        <div class="crm-stat-label">Tickets &amp; Web Devices</div>
-        <div class="crm-stat-val mono"><?= count($iuTickets) ?> tickets &middot; <?= count($iuDevices) ?> devices</div>
-      </div>
+    <div class="stat-card">
+      <div class="stat-label">Checks Run</div>
+      <div class="stat-value mono"><?= number_format((int)($iu['count'] ?? 0)) ?></div>
+      <div class="stat-meta"><?= count($iu['savedLists'] ?? []) ?> saved lists</div>
     </div>
-
-    <div class="crm-actions" style="margin-top: 16px;">
-      <form method="POST" action="<?= e($reqPath) ?>" style="display: inline;">
-        <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
-        <input type="hidden" name="action" value="reset_pass">
-        <input type="hidden" name="targetUid" value="<?= e($resolvedUid) ?>">
-        <button type="submit" class="btn btn-secondary btn-sm">Reset Web Pass</button>
-      </form>
-      <form method="POST" action="<?= e($reqPath) ?>" style="display: inline;">
-        <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
-        <input type="hidden" name="action" value="revoke_keys">
-        <input type="hidden" name="targetUid" value="<?= e($resolvedUid) ?>">
-        <button type="submit" class="btn btn-ghost btn-sm">Revoke API Keys</button>
-      </form>
-      <form method="POST" action="<?= e($reqPath) ?>" style="display: inline;">
-        <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
-        <input type="hidden" name="action" value="force_logout">
-        <input type="hidden" name="targetUid" value="<?= e($resolvedUid) ?>">
-        <button type="submit" class="btn btn-ghost btn-sm">Force Logout Devices</button>
-      </form>
+    <div class="stat-card">
+      <div class="stat-label">WhatsApp Nodes</div>
+      <div class="stat-value mono"><?= $waOnlineCount ?> / <?= count($iuWa) ?></div>
+      <div class="stat-meta">Connected sockets</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Tickets &amp; Sessions</div>
+      <div class="stat-value mono"><?= count($iuTickets) ?> / <?= count($iuDevices) ?></div>
+      <div class="stat-meta">Tickets / Active web</div>
     </div>
   </div>
 
-  <div class="card">
-    <div class="card-header">
-      <div>
-        <h2 class="card-title">Role, Plan &amp; Account Actions</h2>
-        <p class="card-subtitle">Apply subscription duration or role changes directly to #<?= e($resolvedUid) ?></p>
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Account Profile &amp; Security</h2>
+          <p class="card-subtitle">Identity metadata, API access, and security actions</p>
+        </div>
+      </div>
+
+      <div class="crm-kv-list">
+        <div class="crm-kv-row">
+          <span class="crm-kv-key">Email Address</span>
+          <span class="crm-kv-val"><?= e(!empty($iu['email']) ? (string)$iu['email'] : 'Not linked') ?></span>
+        </div>
+        <div class="crm-kv-row">
+          <span class="crm-kv-key">Joined Date</span>
+          <span class="crm-kv-val"><?= !empty($iu['joinedAt']) ? time_local($iu['joinedAt'], 'date') : '—' ?></span>
+        </div>
+        <?php if (!empty($iu['legacyUid'])): ?>
+        <div class="crm-kv-row">
+          <span class="crm-kv-key">Previous UID</span>
+          <span class="crm-kv-val mono">#<?= e((string)$iu['legacyUid']) ?></span>
+        </div>
+        <?php endif; ?>
+        <div class="crm-kv-row">
+          <span class="crm-kv-key">API Keys</span>
+          <span class="crm-kv-val mono"><?= !empty($iu['apiKey']) ? 'Primary Active' : 'No Primary' ?><?= !empty($iu['apiKeys']) ? ' · ' . count($iu['apiKeys']) . ' secondary' : '' ?></span>
+        </div>
+        <div class="crm-kv-row">
+          <span class="crm-kv-key">Webhook URL</span>
+          <span class="crm-kv-val"><?= !empty($iu['webhookUrl']) ? e((string)$iu['webhookUrl']) : 'Not configured' ?></span>
+        </div>
+      </div>
+
+      <div class="crm-sec-actions">
+        <form method="POST" action="<?= e($reqPath) ?>">
+          <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="action" value="reset_pass">
+          <input type="hidden" name="targetUid" value="<?= e($resolvedUid) ?>">
+          <button type="submit" class="btn btn-secondary btn-sm">Reset Web Pass</button>
+        </form>
+        <form method="POST" action="<?= e($reqPath) ?>">
+          <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="action" value="revoke_keys">
+          <input type="hidden" name="targetUid" value="<?= e($resolvedUid) ?>">
+          <button type="submit" class="btn btn-ghost btn-sm">Revoke API Keys</button>
+        </form>
+        <form method="POST" action="<?= e($reqPath) ?>">
+          <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="action" value="force_logout">
+          <input type="hidden" name="targetUid" value="<?= e($resolvedUid) ?>">
+          <button type="submit" class="btn btn-ghost btn-sm">Force Logout</button>
+        </form>
       </div>
     </div>
-    <form method="POST" action="<?= e($reqPath) ?>">
-      <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
-      <input type="hidden" name="action" value="user_action">
-      <input type="hidden" name="targetUid" value="<?= e($resolvedUid) ?>">
-      <div class="form-group" style="max-width: 240px;">
-        <label class="form-label" for="u-days">Subscription Duration (Days)</label>
-        <input id="u-days" name="days" type="number" class="input mono" value="30" min="1">
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Role, Plan &amp; Account Actions</h2>
+          <p class="card-subtitle">Manage subscription days, ban state, or staff privileges</p>
+        </div>
       </div>
-      <div class="action-grid">
-        <button type="submit" name="userAct" value="add_sub" class="btn btn-primary btn-sm">Grant PRO</button>
-        <button type="submit" name="userAct" value="add_vip" class="btn btn-amber btn-sm">Grant VIP</button>
-        <button type="submit" name="userAct" value="rem_sub" class="btn btn-ghost btn-sm">Revoke PRO</button>
-        <button type="submit" name="userAct" value="rem_vip" class="btn btn-ghost btn-sm">Revoke VIP</button>
-        <?php if (!$iuIsTargetOwner): ?>
-          <button type="submit" name="userAct" value="ban" class="btn btn-danger btn-sm">Ban User</button>
-          <button type="submit" name="userAct" value="unban" class="btn btn-secondary btn-sm">Unban User</button>
-        <?php endif; ?>
-        <button type="submit" name="userAct" value="add_adm" class="btn btn-ghost btn-sm">Make Admin</button>
-        <button type="submit" name="userAct" value="rem_adm" class="btn btn-ghost btn-sm">Remove Admin</button>
-        <?php if ($isOwner): ?>
-          <button type="submit" name="userAct" value="add_own" class="btn btn-amber btn-sm">Make Owner</button>
-          <button type="submit" name="userAct" value="rem_own" class="btn btn-danger btn-sm">Remove Owner</button>
-        <?php endif; ?>
-      </div>
-    </form>
+      <form method="POST" action="<?= e($reqPath) ?>">
+        <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+        <input type="hidden" name="action" value="user_action">
+        <input type="hidden" name="targetUid" value="<?= e($resolvedUid) ?>">
+        <div class="form-group">
+          <label class="form-label" for="u-days">Subscription Duration (Days)</label>
+          <input id="u-days" name="days" type="number" class="input mono" value="30" min="1">
+        </div>
+        <div class="action-grid">
+          <button type="submit" name="userAct" value="add_sub" class="btn btn-primary btn-sm">Grant PRO</button>
+          <button type="submit" name="userAct" value="add_vip" class="btn btn-amber btn-sm">Grant VIP</button>
+          <button type="submit" name="userAct" value="rem_sub" class="btn btn-ghost btn-sm">Revoke PRO</button>
+          <button type="submit" name="userAct" value="rem_vip" class="btn btn-ghost btn-sm">Revoke VIP</button>
+          <?php if (!$iuIsTargetOwner): ?>
+            <button type="submit" name="userAct" value="ban" class="btn btn-danger btn-sm">Ban User</button>
+            <button type="submit" name="userAct" value="unban" class="btn btn-secondary btn-sm">Unban User</button>
+          <?php endif; ?>
+          <button type="submit" name="userAct" value="add_adm" class="btn btn-ghost btn-sm">Make Admin</button>
+          <button type="submit" name="userAct" value="rem_adm" class="btn btn-ghost btn-sm">Remove Admin</button>
+          <?php if ($isOwner): ?>
+            <button type="submit" name="userAct" value="add_own" class="btn btn-amber btn-sm">Make Owner</button>
+            <button type="submit" name="userAct" value="rem_own" class="btn btn-danger btn-sm">Remove Owner</button>
+          <?php endif; ?>
+        </div>
+      </form>
+    </div>
   </div>
 <?php elseif ($section === 'notes'): ?>
   <!-- Dedicated Page 2: Admin Notes -->

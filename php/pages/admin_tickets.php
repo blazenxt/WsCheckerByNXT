@@ -95,7 +95,7 @@ render_app_start('Ticket Desk', '/admin-tickets', $ctx);
       <a href="/admin-tickets?status=<?= e($k) ?>" class="seg-tab <?= $filterStatus === $k ? 'active' : '' ?>"><?= e($lbl) ?></a>
     <?php endforeach; ?>
   </div>
-  <a href="/admin-tickets?status=<?= e(rawurlencode($filterStatus)) ?>" class="btn btn-ghost btn-sm">Refresh Queue</a>
+  <a href="/admin-tickets?status=<?= e(rawurlencode($filterStatus)) ?>" class="btn btn-ghost btn-sm"><?= icon('refresh') ?> Refresh Queue</a>
 </div>
 
 <div class="chat-layout">
@@ -188,7 +188,7 @@ render_app_start('Ticket Desk', '/admin-tickets', $ctx);
         <input type="hidden" name="ticketId" value="<?= e($aId) ?>">
         <input type="hidden" name="action" value="reply_ticket">
         <textarea name="message" class="textarea" rows="2" placeholder="Write staff reply (ticket status will update to Answered)..." style="min-height: 44px; flex: 1;" required></textarea>
-        <button type="submit" class="btn btn-primary">Send Staff Reply</button>
+        <button type="submit" class="btn btn-primary"><?= icon('send') ?> Send Staff Reply</button>
       </form>
     <?php endif; ?>
   </div>

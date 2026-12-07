@@ -165,7 +165,7 @@ render_app_start('Account & API', $activeRoute ?? '/profile', $ctx);
       <div class="inline-form">
         <input type="text" class="input mono" readonly value="<?= e($apiKey !== '' ? $apiKey : 'No API key generated yet') ?>" style="flex: 1;">
         <?php if ($apiKey !== ''): ?>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="copyText(<?= e(json_encode($apiKey)) ?>, 'API Key copied')">Copy</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="copyText(<?= e(json_encode($apiKey)) ?>, 'API Key copied')"><?= icon('copy') ?> Copy</button>
         <?php endif; ?>
       </div>
     </div>
@@ -180,7 +180,7 @@ render_app_start('Account & API', $activeRoute ?? '/profile', $ctx);
         <form method="POST" action="/profile" style="margin: 0;" onsubmit="return confirm('Revoke your primary API key immediately?');">
           <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
           <input type="hidden" name="action" value="revoke_api">
-          <button type="submit" class="btn btn-danger btn-sm">Revoke Key</button>
+          <button type="submit" class="btn btn-danger btn-sm"><?= icon('trash') ?> Revoke Key</button>
         </form>
       <?php endif; ?>
     </div>
@@ -233,7 +233,7 @@ render_app_start('Account & API', $activeRoute ?? '/profile', $ctx);
       <form method="POST" action="/profile" style="margin: 0;">
         <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
         <input type="hidden" name="action" value="test_webhook">
-        <button type="submit" class="btn btn-secondary btn-sm">Send Test Event</button>
+        <button type="submit" class="btn btn-secondary btn-sm"><?= icon('send') ?> Send Test Event</button>
       </form>
     <?php endif; ?>
   </div>

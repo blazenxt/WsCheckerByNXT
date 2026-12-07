@@ -125,7 +125,7 @@ if (!empty($queuedJobs) || !empty($checkpointJobs)): ?>
                   class="btn btn-ghost btn-sm"
                   onclick="downloadFile('HistoryLog_Scan_<?= $i + 1 ?>.txt', 'text/plain;charset=utf-8', <?= e(json_encode($txtPayload)) ?>)"
                 >
-                  Download TXT
+                  <?= icon('download') ?> Download TXT
                 </button>
               </td>
             </tr>

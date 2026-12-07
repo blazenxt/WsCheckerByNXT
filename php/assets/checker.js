@@ -126,7 +126,9 @@
     const abortBtn = document.getElementById('btn-abort-check');
     if (startBtn) {
       startBtn.disabled = isRunning;
-      startBtn.textContent = isRunning ? 'Running Check...' : 'Start Check';
+      startBtn.innerHTML = isRunning
+        ? '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg> Running Check...'
+        : '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg> Start Check';
     }
     if (abortBtn) abortBtn.disabled = !isRunning;
   }

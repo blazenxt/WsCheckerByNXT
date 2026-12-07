@@ -54,7 +54,7 @@ render_app_start('WhatsApp Nodes', '/sessions', $ctx);
       <input type="text" id="pair-phone" class="input mono" placeholder="e.g. 919876543210" onkeydown="if(event.key==='Enter') requestPairingCode()">
     </div>
 
-    <button type="button" id="btn-pair" class="btn btn-primary btn-block" onclick="requestPairingCode()">Generate Pairing Code</button>
+    <button type="button" id="btn-pair" class="btn btn-primary btn-block" onclick="requestPairingCode()"><?= icon('wifi') ?> Generate Pairing Code</button>
 
     <div id="pair-result" class="pairing-code-box hidden"></div>
     <div id="pair-help" class="small muted hidden" style="margin-top: 10px; text-align: center;">
@@ -68,7 +68,7 @@ render_app_start('WhatsApp Nodes', '/sessions', $ctx);
         <h2 class="card-title">Your Linked Nodes (<?= count($sessions) ?>)</h2>
         <p class="card-subtitle">Live Baileys v7.1.1 sessions persisted to PostgreSQL</p>
       </div>
-      <a href="/sessions" class="btn btn-ghost btn-sm">Refresh</a>
+      <a href="/sessions" class="btn btn-ghost btn-sm"><?= icon('refresh') ?> Refresh</a>
     </div>
 
     <?php if (empty($sessions)): ?>
@@ -95,14 +95,14 @@ render_app_start('WhatsApp Nodes', '/sessions', $ctx);
                     <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
                     <input type="hidden" name="action" value="reconnect">
                     <input type="hidden" name="sid" value="<?= e($sid) ?>">
-                    <button type="submit" class="btn btn-secondary btn-sm">Reconnect</button>
+                    <button type="submit" class="btn btn-secondary btn-sm"><?= icon('refresh') ?> Reconnect</button>
                   </form>
                 <?php endif; ?>
                 <form method="POST" action="/sessions" style="margin: 0;" onsubmit="return confirm('Remove node <?= e($sid) ?> and log out?');">
                   <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
                   <input type="hidden" name="action" value="delete">
                   <input type="hidden" name="sid" value="<?= e($sid) ?>">
-                  <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                  <button type="submit" class="btn btn-danger btn-sm"><?= icon('trash') ?> Delete</button>
                 </form>
               </div>
             </div>

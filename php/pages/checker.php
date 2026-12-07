@@ -70,12 +70,12 @@ render_app_start('Number Checker', '/checker', $ctx);
 
       <div class="inline-form" style="margin-bottom: 14px;">
         <label class="btn btn-secondary btn-sm" style="cursor: pointer;">
-          Upload File
+          <?= icon('upload') ?> Upload File
           <input type="file" id="file-upload" accept=".txt,.csv,text/plain,text/csv" style="display: none;">
         </label>
         <button type="button" class="btn btn-ghost btn-sm" onclick="checkerCleanDuplicates()">Clean Duplicates</button>
-        <button type="button" class="btn btn-ghost btn-sm" onclick="checkerCopyInput()">Copy Input</button>
-        <button type="button" class="btn btn-ghost btn-sm" onclick="checkerClearAll()">Clear</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="checkerCopyInput()"><?= icon('copy') ?> Copy</button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="checkerClearAll()"><?= icon('trash') ?> Clear</button>
       </div>
 
       <?php if (!empty($savedLists)): ?>
@@ -93,8 +93,8 @@ render_app_start('Number Checker', '/checker', $ctx);
       <?php endif; ?>
 
       <div class="inline-form">
-        <button type="button" id="btn-start-check" class="btn btn-primary" onclick="checkerStart()" style="flex: 1;">Start Check</button>
-        <button type="button" id="btn-abort-check" class="btn btn-danger" onclick="checkerAbort()" disabled>Abort</button>
+        <button type="button" id="btn-start-check" class="btn btn-primary" onclick="checkerStart()" style="flex: 1;"><?= icon('play') ?> Start Check</button>
+        <button type="button" id="btn-abort-check" class="btn btn-danger" onclick="checkerAbort()" disabled><?= icon('stop') ?> Abort</button>
       </div>
 
       <details style="margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px;">
@@ -175,10 +175,10 @@ render_app_start('Number Checker', '/checker', $ctx);
         </div>
 
         <div class="inline-form" style="margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border);">
-          <button type="button" class="btn btn-secondary btn-sm" onclick="checkerDownload('csv')">Download CSV</button>
-          <button type="button" class="btn btn-secondary btn-sm" onclick="checkerDownload('txt')">Download TXT</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="checkerCopyAll()">Copy All Results</button>
-          <button type="button" class="btn btn-ghost btn-sm" onclick="checkerShareLink()">Share Link</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="checkerDownload('csv')"><?= icon('download') ?> Download CSV</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="checkerDownload('txt')"><?= icon('download') ?> Download TXT</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="checkerCopyAll()"><?= icon('copy') ?> Copy All Results</button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="checkerShareLink()"><?= icon('webhook') ?> Share Link</button>
         </div>
         <div id="share-link-out" class="small muted hidden" style="margin-top: 8px;"></div>
       </div>

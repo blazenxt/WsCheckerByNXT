@@ -25,7 +25,7 @@ function icon(string $name, string $class = 'ic'): string
         'info'      => '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
         'shield'    => '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
         'chat'      => '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
-        'ticket'    => '<path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-6"/><polyline points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+        'ticket'    => '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2z"/><path d="M13 5v2M13 17v2M13 11v2"/>',
         'globe'     => '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
         'palette'   => '<circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>',
         'lock'      => '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
@@ -34,9 +34,36 @@ function icon(string $name, string $class = 'ic'): string
         'menu'      => '<line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/>',
         'logout'    => '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
         'credit'    => '<rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/>',
+        'check'     => '<polyline points="20 6 9 17 4 12"/>',
+        'alert'     => '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+        'award'     => '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/>',
+        'download'  => '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+        'upload'    => '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+        'copy'      => '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+        'trash'     => '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+        'refresh'   => '<polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
+        'play'      => '<polygon points="5 3 19 12 5 21 5 3"/>',
+        'stop'      => '<rect x="4" y="4" width="16" height="16" rx="2"/>',
+        'send'      => '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
     ];
     $d = $paths[$name] ?? '<circle cx="12" cy="12" r="9"/>';
     return '<svg class="' . e($class) . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $d . '</svg>';
+}
+
+function clean_ui_text(string $text): string
+{
+    $clean = preg_replace('/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2300}-\x{23FF}\x{FE0F}]/u', '', $text);
+    return trim((string)($clean ?? $text));
+}
+
+function notif_icon_name(string $type): string
+{
+    return match ($type) {
+        'success' => 'check',
+        'error'   => 'alert',
+        'gold'    => 'award',
+        default   => 'bell',
+    };
 }
 
 function render_head(string $title, array $brand): void
@@ -44,7 +71,7 @@ function render_head(string $title, array $brand): void
     $accent = sanitize_hex_color($brand['primaryColor'] ?? '#16a34a', '#16a34a');
     $appName = (string)($brand['appName'] ?? 'WS CHECKER');
     $csrf = csrf_token();
-    $ver = '202612072';
+    $ver = '202612073';
     ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
@@ -136,7 +163,7 @@ function render_public_end(array $ctx): void
     </div>
   </footer>
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/php-assets/app.js?v=20261207"></script>
+  <script src="/php-assets/app.js?v=202612073"></script>
 </body>
 </html>
 <?php
@@ -149,9 +176,14 @@ function render_flash_banner(): void
         return;
     }
     $type = $flash['type'];
+    $ic = match ($type) {
+        'success' => 'check',
+        'error', 'warning' => 'alert',
+        default => 'info',
+    };
     ?>
     <div class="alert alert-<?= e($type) ?>" role="status">
-      <span><?= e($flash['msg']) ?></span>
+      <span class="alert-body"><?= icon($ic) ?><span><?= e(clean_ui_text($flash['msg'])) ?></span></span>
       <button type="button" class="alert-close" onclick="this.parentElement.remove()" aria-label="Dismiss">&times;</button>
     </div>
     <?php
@@ -288,10 +320,15 @@ function render_app_start(string $title, string $activePath, array $ctx): void
               <?php if (empty($notifs)): ?>
                 <div class="notif-empty">No notifications yet.</div>
               <?php else: ?>
-                <?php foreach (array_slice($notifs, 0, 15) as $n): ?>
+                <?php foreach (array_slice($notifs, 0, 15) as $n):
+                  $nType = (string)($n['type'] ?? 'info');
+                ?>
                   <div class="notif-item">
-                    <div class="notif-msg"><?= e($n['text'] ?? '') ?></div>
-                    <div class="notif-time"><?= e($n['time'] ?? '') ?></div>
+                    <?= icon(notif_icon_name($nType), 'notif-ic') ?>
+                    <div class="notif-content">
+                      <div class="notif-msg"><?= e(clean_ui_text((string)($n['text'] ?? ''))) ?></div>
+                      <div class="notif-time"><?= e((string)($n['time'] ?? '')) ?></div>
+                    </div>
                   </div>
                 <?php endforeach; ?>
               <?php endif; ?>
@@ -328,9 +365,9 @@ function render_app_end(array $ctx, array $scripts = []): void
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/php-assets/app.js?v=20261207"></script>
+  <script src="/php-assets/app.js?v=202612073"></script>
   <?php foreach ($scripts as $src): ?>
-    <script src="<?= e($src) ?>?v=20261207"></script>
+    <script src="<?= e($src) ?>?v=202612073"></script>
   <?php endforeach; ?>
 </body>
 </html>

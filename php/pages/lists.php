@@ -94,13 +94,13 @@ render_app_start('Saved Lists', '/lists', $ctx);
                 <div class="small muted" style="margin-top: 3px;"><?= e(fmt_iso_short($l['createdAt'] ?? null)) ?></div>
               </div>
               <div class="inline-form">
-                <a href="/checker?list=<?= e(rawurlencode($lid)) ?>" class="btn btn-primary btn-sm">Load in Checker</a>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="copyText(<?= e(json_encode(implode("\n", $nums))) ?>, 'Copied <?= count($nums) ?> numbers')">Copy</button>
+                <a href="/checker?list=<?= e(rawurlencode($lid)) ?>" class="btn btn-primary btn-sm"><?= icon('play') ?> Load in Checker</a>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="copyText(<?= e(json_encode(implode("\n", $nums))) ?>, 'Copied <?= count($nums) ?> numbers')"><?= icon('copy') ?> Copy</button>
                 <form method="POST" action="/lists" style="margin: 0;" onsubmit="return confirm('Delete list?');">
                   <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
                   <input type="hidden" name="action" value="delete">
                   <input type="hidden" name="id" value="<?= e($lid) ?>">
-                  <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                  <button type="submit" class="btn btn-danger btn-sm"><?= icon('trash') ?> Delete</button>
                 </form>
               </div>
             </div>

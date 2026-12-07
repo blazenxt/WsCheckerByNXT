@@ -29,12 +29,28 @@
     return window.fetch(url, options);
   };
 
+  function stripEmojis(text) {
+    return String(text ?? '').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\uFE0F]/gu, '').trim();
+  }
+
+  function svgIcon(type) {
+    const paths = {
+      success: '<polyline points="20 6 9 17 4 12"/>',
+      error: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+      gold: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89L17 22l-5-3-5 3 1.523-9.11"/>',
+      info: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>'
+    };
+    const d = paths[type] || paths.info;
+    return '<svg class="notif-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  }
+
   window.toast = function (msg, type) {
     const stack = document.getElementById('toast-stack');
     if (!stack) return;
+    const t = type || 'info';
     const item = document.createElement('div');
-    item.className = 'toast toast-' + (type || 'info');
-    item.textContent = String(msg || '');
+    item.className = 'toast toast-' + t;
+    item.innerHTML = svgIcon(t) + '<span>' + window.escHtml(stripEmojis(msg)) + '</span>';
     stack.appendChild(item);
     setTimeout(function () { item.remove(); }, 3500);
   };
@@ -170,7 +186,8 @@
         if (box) {
           box.innerHTML = nd.notifs.length
             ? nd.notifs.slice(0, 15).map(function (n) {
-                return '<div class="notif-item"><div class="notif-msg">' + window.escHtml(n.text) + '</div><div class="notif-time">' + window.escHtml(n.time || '') + '</div></div>';
+                const nt = n.type || 'info';
+                return '<div class="notif-item">' + svgIcon(nt) + '<div class="notif-content"><div class="notif-msg">' + window.escHtml(stripEmojis(n.text)) + '</div><div class="notif-time">' + window.escHtml(n.time || '') + '</div></div></div>';
               }).join('')
             : '<div class="notif-empty">No notifications yet.</div>';
         }

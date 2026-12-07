@@ -380,6 +380,12 @@ a {
   color: var(--blue);
 }
 
+.alert-body {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .alert-close {
   background: none;
   border: none;
@@ -989,9 +995,25 @@ a {
 }
 
 .notif-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
   font-size: 12.5px;
+}
+
+.notif-ic {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+
+.notif-content {
+  min-width: 0;
+  flex: 1;
 }
 
 .notif-item:last-child { border-bottom: none; }
@@ -1235,6 +1257,9 @@ a {
 }
 
 .toast {
+  display: flex;
+  align-items: center;
+  gap: 9px;
   padding: 10px 14px;
   border-radius: var(--radius-md);
   background: var(--surface);

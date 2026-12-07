@@ -136,7 +136,7 @@ if ($ticketId !== '') {
           <label class="form-label" for="reply-msg"><?= $isClosed ? 'Reply to reopen this ticket' : 'Add a reply' ?></label>
           <textarea class="textarea" id="reply-msg" name="message" rows="3" placeholder="Write your message..." required></textarea>
         </div>
-        <button type="submit" class="btn btn-primary btn-sm">Send Reply</button>
+        <button type="submit" class="btn btn-primary btn-sm"><?= icon('send') ?> Send Reply</button>
       </form>
     </div>
     <?php
@@ -241,7 +241,7 @@ render_app_start('Support Tickets', '/tickets', $ctx);
         <textarea class="textarea" id="t-msg" name="message" rows="5" placeholder="Describe the issue or request clearly..." minlength="2" maxlength="2000" required></textarea>
       </div>
 
-      <button type="submit" class="btn btn-primary btn-block">Submit Ticket</button>
+      <button type="submit" class="btn btn-primary btn-block"><?= icon('send') ?> Submit Ticket</button>
     </form>
   </div>
 </div>

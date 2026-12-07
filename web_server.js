@@ -313,7 +313,7 @@ function startServer() {
     function enqueueCheckJob(uid, numbers, source = 'web') {
         const job = { id: crypto.randomBytes(8).toString('hex'), uid, numbers, source, status:'Queued', queuedAt:new Date().toISOString() };
         state.jobQueue.push(job);
-        if (state.pushUserNotification) state.pushUserNotification(uid, `🧾 Job queued: ${numbers.length} numbers`, 'info');
+        if (state.pushUserNotification) state.pushUserNotification(uid, `Job queued: ${numbers.length} numbers`, 'info');
         return job;
     }
     function processJobQueue() {
@@ -325,7 +325,7 @@ function startServer() {
                 if (state.isProcessing(job.uid)) { state.jobQueue.push(job); break; }
                 const res = startWebCheckJob(job.uid, job.numbers);
                 if (res.ok && !res.queued && state.pushUserNotification) {
-                    state.pushUserNotification(job.uid, `🚀 Queued job started: ${job.numbers.length} numbers`, 'info');
+                    state.pushUserNotification(job.uid, `Queued job started: ${job.numbers.length} numbers`, 'info');
                 }
             }
         } catch(e) { console.error('Queue processor error:', e.message); }
@@ -333,14 +333,14 @@ function startServer() {
     setInterval(processJobQueue, 3000);
 
 
-    // ── 🚧 MAINTENANCE MIDDLEWARE ───────────────────────────────────
+    // Maintenance Middleware
     app.use((req, res, next) => {
         const db = getDB();
         const publicDuringMaintenance = req.path === "/" || req.path === "/login" || req.path === "/signup" || req.path.includes('/api/login') || req.path.includes('/api/register') || req.path.includes('/api/signup') || req.path.includes('/api/status') || req.path.includes('/api/public-status') || req.path.includes('/api/sysinfo') || req.path.includes('/api/whitelabel');
         if (db.meta?.maintenance && !publicDuringMaintenance && !req.path.includes('/api/admin')) {
             const user = verifyToken(readToken(req));
             if (!user || !db.admins.includes(Number(user.uid))) {
-                return res.status(503).json({ ok: false, error: "🚧 SYSTEM UNDER MAINTENANCE. Please try again later." });
+                return res.status(503).json({ ok: false, error: "System is under maintenance. Please try again later." });
             }
         }
         next();
@@ -549,7 +549,7 @@ function startServer() {
         if (!created.ok) return res.status(400).json({ ok: false, message: created.error });
         const user = created.user;
         audit(user.id, "user_register", user.username, { email: user.email || null });
-        if (state.pushNotification) state.pushNotification(`👤 New user registered: @${user.username}`, "info");
+        if (state.pushNotification) state.pushNotification(`New user registered: @${user.username}`, "info");
         req.authMode = "register";
         finalizeAuth(req, res, getDB(), Number(user.id), user);
     }
@@ -639,7 +639,7 @@ function startServer() {
         const result = redeemVoucher(req.user.uid, code);
         if (!result) return res.status(400).json({ ok: false, error: "Invalid, expired, or already used voucher code." });
         audit(req.user.uid, "voucher_redeem", code, result);
-        if (state.pushUserNotification) state.pushUserNotification(req.user.uid, `🎁 Activated ${result.type} for ${result.days} day(s)!`, "success");
+        if (state.pushUserNotification) state.pushUserNotification(req.user.uid, `Activated ${result.type} for ${result.days} day(s)!`, "success");
         res.json({ ok: true, ...result });
     });
 
@@ -659,7 +659,7 @@ function startServer() {
             text,
             ts: new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" }),
         });
-        state.pushNotification(`💬 Support msg from ${u.name || u.username || uid}`, "info");
+        state.pushNotification(`Support message from ${u.name || u.username || uid}`, "info");
         res.json({ ok: true, history: state.chats[uid] });
     });
 
@@ -687,7 +687,7 @@ function startServer() {
             const sessionType = String(type || "").toLowerCase() === "public" ? "public" : "private";
             
             // Notify Admin Bell
-            state.pushNotification(`📱 Session Pairing Requested by ${u} (${sessionType})`, 'info');
+            state.pushNotification(`Session Pairing Requested by ${u} (${sessionType})`, 'info');
             
             const slot = `s_${uid}_${Date.now()}`;
             
@@ -878,8 +878,8 @@ function startServer() {
         const uid = req.user.uid;
         const db = getDB();
         const u = db.users[uid]?.name || db.users[uid]?.username || uid;
-        state.pushNotification(`💎 PRO Upgrade Requested by ${u} (ID: ${uid})`, 'gold');
-        if (state.pushUserNotification) state.pushUserNotification(uid, "💎 Upgrade request sent to admins.", "info");
+        state.pushNotification(`PRO Upgrade Requested by ${u} (ID: ${uid})`, 'gold');
+        if (state.pushUserNotification) state.pushUserNotification(uid, "Upgrade request sent to admins.", "info");
         res.json({ ok: true }); 
     });
 
@@ -892,7 +892,7 @@ function startServer() {
         const mode = String(req.body.mode || "").toLowerCase();
         if (!["free", "subscription"].includes(mode)) return res.status(400).json({ ok: false, error: "Mode must be free or subscription." });
         const ok = config.setDynamicConfig({ SYSTEM_MODE: mode });
-        state.pushNotification(`🌐 System Mode changed to ${mode.toUpperCase()}`, 'gold');
+        state.pushNotification(`System Mode changed to ${mode.toUpperCase()}`, 'gold');
         res.json({ ok, systemMode: mode });
     });
 
@@ -947,7 +947,7 @@ function startServer() {
         const { targetUid, text } = req.body;
         if (!state.chats[targetUid]) state.chats[targetUid] = [];
         state.chats[targetUid].push({ sender: 'admin', text, ts: new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }) });
-        if (state.pushUserNotification) state.pushUserNotification(targetUid, `💬 Support Reply: ${String(text).slice(0, 80)}`, "info");
+        if (state.pushUserNotification) state.pushUserNotification(targetUid, `Support Reply: ${String(text).slice(0, 80)}`, "info");
         res.json({ ok: true });
     });
 
@@ -961,7 +961,7 @@ function startServer() {
     app.post("/api/admin/maintenance", requireAdmin, (req, res) => {
         const maintOn = req.body.state; 
         setMaintenance(maintOn);
-        state.pushNotification(`🚧 Maintenance Mode: ${maintOn ? 'ON' : 'OFF'}`, 'gold');
+        state.pushNotification(`Maintenance Mode: ${maintOn ? 'ON' : 'OFF'}`, 'gold');
         res.json({ ok: true, maintenance: maintOn });
     });
 
@@ -1022,7 +1022,7 @@ function startServer() {
         let sent = 0;
         for (const id of uids) { 
             if (state.pushUserNotification) {
-                state.pushUserNotification(id, `📢 ${text}`, "gold");
+                state.pushUserNotification(id, `Announcement: ${text}`, "gold");
                 sent++;
             }
         }
@@ -1105,7 +1105,7 @@ function startServer() {
         saveDB(db);
         audit(uid, "ticket_create", ticket.id, { subject, category, priority });
         if (state.pushNotification) {
-            state.pushNotification(`🎫 New ${priority.toUpperCase()} ticket ${ticket.id} from @${ticket.username}: ${subject}`, "info");
+            state.pushNotification(`New ${priority.toUpperCase()} ticket ${ticket.id} from @${ticket.username}: ${subject}`, "info");
         }
         res.json({ ok: true, ticket });
     });
@@ -1142,9 +1142,9 @@ function startServer() {
 
         audit(uid, "ticket_reply", t.id, { asStaff });
         if (asStaff && state.pushUserNotification) {
-            state.pushUserNotification(t.uid, `🎫 Reply received on ticket ${t.id}: ${t.subject}`, "info");
+            state.pushUserNotification(t.uid, `Reply received on ticket ${t.id}: ${t.subject}`, "info");
         } else if (!asStaff && state.pushNotification) {
-            state.pushNotification(`🎫 Reply on ${t.id} from @${u.username || uid}`, "info");
+            state.pushNotification(`Reply on ${t.id} from @${u.username || uid}`, "info");
         }
         res.json({ ok: true, ticket: t });
     });
@@ -1170,7 +1170,7 @@ function startServer() {
         saveDB(db);
         audit(uid, "ticket_status", t.id, { status: nextStatus });
         if (userIsAdmin && Number(t.uid) !== uid && state.pushUserNotification) {
-            state.pushUserNotification(t.uid, `🎫 Ticket ${t.id} marked ${nextStatus.toUpperCase()}`, "info");
+            state.pushUserNotification(t.uid, `Ticket ${t.id} marked ${nextStatus.toUpperCase()}`, "info");
         }
         res.json({ ok: true, ticket: t });
     });

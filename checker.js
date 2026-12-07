@@ -24,9 +24,9 @@ async function triggerWebhook(url, payload) {
             signal: controller.signal,
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        console.log(`📡 [Webhook] Delivered payload to ${url}`);
+        console.log(`[Webhook] Delivered payload to ${url}`);
     } catch (e) {
-        console.log(`⚠️ [Webhook] Failed to send payload to ${url}: ${e.message}`);
+        console.log(`[Webhook] Failed to send payload to ${url}: ${e.message}`);
     } finally {
         clearTimeout(timer);
     }
@@ -169,7 +169,7 @@ async function runHumanChecker(uid, numbers, activeSocks) {
 
             state.lastResults[uid] = { reg, unreg, failed };
             if (state.pushUserNotification) {
-                state.pushUserNotification(uid, `✅ Job completed: ${reg.length} found, ${unreg.length} unregistered, ${failed.length} failed`, "success");
+                state.pushUserNotification(uid, `Job completed: ${reg.length} found, ${unreg.length} unregistered, ${failed.length} failed`, "success");
             }
 
             if (dynConfig.ENABLE_WEBHOOKS) {
@@ -190,7 +190,7 @@ async function runHumanChecker(uid, numbers, activeSocks) {
             }
         }
     } catch (err) {
-        console.error("❌ [Checker Error]:", err);
+        console.error("[Checker Error]:", err);
         state.updateWebState(uid, { status: "Error", error: err.message });
     } finally {
         if (state.getWebState(uid)?.status === "Cancelled") {

@@ -215,10 +215,10 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
                 if (proxyInfo?.url) proxyManager.markProxyResult(proxyInfo.url, true, Date.now() - (state.sessions[sessionId]?.startedAt || Date.now()));
                 saveSessionMeta(sessionId, requesterInfo.id, sessionType, { proxyId: proxyInfo?.id || null, proxy: proxyInfo?.masked || null, banFlag: false, bannedAt: null, lastError: null });
                 if (usePG) pgState.flushSession(sessionId).catch(() => {}); // pairing creds → Postgres now
-                console.log(`✅ [WA] Node Active [${sessionId}]`);
+                console.log(`[WA] Node Active [${sessionId}]`);
 
                 if (!silent) {
-                    notifyAdmins(`🟢 Node Online: ${sessionType.toUpperCase()} (${sessionId}) by ${requesterInfo.name}`, "success");
+                    notifyAdmins(`Node Online: ${sessionType.toUpperCase()} (${sessionId}) by ${requesterInfo.name}`, "success");
                 }
             }
 
@@ -247,19 +247,19 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
                     try {
                         saveSessionMeta(sessionId, ownerId, sessionType, { banFlag: true, bannedAt: new Date().toISOString(), lastError: String(rawErr?.message || "banned by WhatsApp").slice(0, 200) });
                     } catch (_) {}
-                    console.error(`🚫 [WA] Node ${sessionId} BLOCKED by WhatsApp (${errCode}) — auto-reconnect disabled. Remove & re-add it from Sessions after the block lifts.`);
+                    console.error(`[WA] Node ${sessionId} BLOCKED by WhatsApp (${errCode}) — auto-reconnect disabled. Remove & re-add it from Sessions after the block lifts.`);
                     if (state.pushUserNotification) {
-                        state.pushUserNotification(ownerId, `🚫 Node ${sessionId} was blocked by WhatsApp (${errCode}). Remove it from Sessions and re-add once unblocked.`, "error");
+                        state.pushUserNotification(ownerId, `Node ${sessionId} was blocked by WhatsApp (${errCode}). Remove it from Sessions and re-add once unblocked.`, "error");
                     }
-                    notifyAdmins(`🚫 Node blocked by WhatsApp: ${sessionId} (${errCode})`, "error");
+                    notifyAdmins(`Node blocked by WhatsApp: ${sessionId} (${errCode})`, "error");
                 } else if (deadCreds) {
                     _clearReconnect(sessionId);
                     _cleanupSession(sessionId);
                     deleteSessionMeta(sessionId);
                     if (usePG) pgState.dropWA(sessionId).catch(() => {}); // dead creds must not be restored next boot
 
-                    console.error(`🔴 [WA] Node ${sessionId} logged out (${errCode}: ${errMsg.slice(0, 150)}) — cleaned up.`);
-                    notifyAdmins(`🔴 Node Dead (Logged Out ${errCode}): ${sessionId} cleaned up.`, "error");
+                    console.error(`[WA] Node ${sessionId} logged out (${errCode}: ${errMsg.slice(0, 150)}) — cleaned up.`);
+                    notifyAdmins(`Node Dead (Logged Out ${errCode}): ${sessionId} cleaned up.`, "error");
                 } else {
                     const prev = _reconnectState[sessionId]?.tries || 0;
                     const tries = prev + 1;
@@ -267,8 +267,8 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
                     const maxTries = isReplaced ? 4 : (Number(dynConfig.WA_MAX_RECONNECT_TRIES) || 9);
                     if (tries > maxTries) {
                         _clearReconnect(sessionId);
-                        console.error(`❌ [WA] Node ${sessionId} gave up after ${maxTries} reconnect tries (${errCode}: ${errMsg.slice(0, 120)}).`);
-                        notifyAdmins(`❌ Node offline: ${sessionId} gave up after ${maxTries} reconnect tries (${errCode}).`, "error");
+                        console.error(`[WA] Node ${sessionId} gave up after ${maxTries} reconnect tries (${errCode}: ${errMsg.slice(0, 120)}).`);
+                        notifyAdmins(`Node offline: ${sessionId} gave up after ${maxTries} reconnect tries (${errCode}).`, "error");
                     } else {
                         const base = isReplaced ? 12000 : Math.max(Number(dynConfig.RECONNECT_DELAY) || 5000, 4000);
                         const delayMs = Math.min(base * Math.pow(1.8, tries - 1) + Math.floor(Math.random() * 3000), 120000);
@@ -280,7 +280,7 @@ async function startSession(sessionId, displayName, requesterInfo, sessionType =
                                 if (!_shuttingDown) await startSession(sessionId, displayName, requesterInfo, sessionType, true);
                             }, delayMs),
                         };
-                        console.log(`♻️ [WA] Node ${sessionId} dropped (${errCode}${errMsg ? ": " + errMsg.slice(0, 60) : ""}) — reconnect attempt ${tries}/${maxTries} in ${Math.round(delayMs / 1000)}s`);
+                        console.log(`[WA] Node ${sessionId} dropped (${errCode}${errMsg ? ": " + errMsg.slice(0, 60) : ""}) — reconnect attempt ${tries}/${maxTries} in ${Math.round(delayMs / 1000)}s`);
                     }
                 }
             }

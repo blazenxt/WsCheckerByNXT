@@ -51,7 +51,7 @@ function normalizeTgTarget(rawInput) {
     }
 
     let cleaned = raw
-        .replace(/^https?:\/\/(www\.)?(t\.me|telegram\.me|telegram\.dog)\//i, "")
+        .replace(/^(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\//i, "")
         .replace(/^@+/, "")
         .split("?")[0]
         .split("#")[0]

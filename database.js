@@ -37,6 +37,29 @@ function defaultDB() {
 
 // ── Schema repair / migrations (shared by file + PG paths) ──
 // Returns { db, changed } — changed=true when a repair modified the document.
+function parseUid(val) {
+    if (typeof val === "number") return Number.isSafeInteger(val) && val > 0 ? val : null;
+    const clean = String(val ?? "").trim().replace(/^#/, "");
+    if (!/^[1-9]\d*$/.test(clean)) return null;
+    const n = Number(clean);
+    return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+function normalizeUidArray(arr) {
+    if (!Array.isArray(arr)) return { list: [], changed: true };
+    const seen = new Set();
+    const out = [];
+    let changed = false;
+    for (const item of arr) {
+        const n = parseUid(item);
+        if (!n || seen.has(n)) { changed = true; continue; }
+        if (item !== n) changed = true;
+        seen.add(n);
+        out.push(n);
+    }
+    return { list: out, changed };
+}
+
 function repairDB(db) {
     let changed = false;
     const now = Date.now();
@@ -52,6 +75,43 @@ function repairDB(db) {
     if (!db.meta) { db.meta = {}; changed = true; }
     if (db.meta.maintenance === undefined) { db.meta.maintenance = false; changed = true; }
     if (!db.meta.version) { db.meta.version = 5; changed = true; }
+    if (!Array.isArray(db.owners)) { db.owners = [parseUid(config.OWNER_ID) || 1]; changed = true; }
+    for (const [k, u] of Object.entries(db.users)) {
+        const uid = parseUid(k);
+        const isGhost = u && u.username === "NoUser" && u.name === "Unknown" && !u.passwordHash && !u.web_pass && !u.email;
+        if (!uid || !u || typeof u !== "object" || isGhost) {
+            delete db.users[k];
+            changed = true;
+            continue;
+        }
+        if (String(uid) !== k) {
+            if (!db.users[uid]) db.users[uid] = u;
+            delete db.users[k];
+            changed = true;
+        }
+        if (Number(u.id) !== uid) { u.id = uid; changed = true; }
+    }
+    if (db.history && typeof db.history === "object") {
+        for (const k of Object.keys(db.history)) {
+            if (!parseUid(k)) { delete db.history[k]; changed = true; }
+        }
+    }
+    for (const key of ["owners", "admins", "subscribers", "vips", "banned"]) {
+        const norm = normalizeUidArray(db[key]);
+        if (norm.changed) { db[key] = norm.list; changed = true; }
+    }
+    const primaryOwner = parseUid(config.OWNER_ID) || 1;
+    if (!db.owners.includes(primaryOwner)) { db.owners.unshift(primaryOwner); changed = true; }
+    if (!db.admins.includes(primaryOwner)) { db.admins.unshift(primaryOwner); changed = true; }
+    for (const oid of db.owners) {
+        if (!db.admins.includes(oid)) { db.admins.push(oid); changed = true; }
+    }
+    let maxWebUid = Math.max(100000, parseUid(db.meta.lastUid) || 100000);
+    for (const k of Object.keys(db.users)) {
+        const n = Number(k);
+        if (n >= 100000 && n < 10000000 && n > maxWebUid) maxWebUid = n;
+    }
+    if (Number(db.meta.lastUid) !== maxWebUid) { db.meta.lastUid = maxWebUid; changed = true; }
 
     // Auto-Expire PRO Users
     const subsBefore = db.subscribers.length;
@@ -379,8 +439,40 @@ const isSub = (uid) => {
 const isBanned = (uid) => !isOwner(uid) && getDB().users[Number(uid)]?.banned === true;
 
 // ── Role Management ─────────────────────────────────────────
-function addAdmin(uid) { const db = getDB(); uid = Number(uid); if (!db.admins.includes(uid)) { db.admins.push(uid); saveDB(db); } }
-function removeAdmin(uid) { const db = getDB(); uid = Number(uid); if (!isOwner(uid)) { db.admins = db.admins.filter(i => i !== uid); saveDB(db); } }
+function addAdmin(uid) {
+    const db = getDB();
+    uid = parseUid(uid);
+    if (!uid || !db.users[uid]) return false;
+    if (!db.admins.includes(uid)) { db.admins.push(uid); saveDB(db); }
+    return true;
+}
+function removeAdmin(uid) {
+    const db = getDB();
+    uid = parseUid(uid);
+    if (!uid || isOwner(uid)) return false;
+    db.admins = db.admins.filter(i => Number(i) !== uid);
+    saveDB(db);
+    return true;
+}
+function addOwner(uid) {
+    const db = getDB();
+    uid = parseUid(uid);
+    if (!uid || !db.users[uid]) return false;
+    if (!Array.isArray(db.owners)) db.owners = [parseUid(config.OWNER_ID) || 1];
+    if (!db.owners.includes(uid)) db.owners.push(uid);
+    if (!db.admins.includes(uid)) db.admins.push(uid);
+    saveDB(db);
+    return true;
+}
+function removeOwner(uid) {
+    const db = getDB();
+    uid = parseUid(uid);
+    const primaryOwner = parseUid(config.OWNER_ID) || 1;
+    if (!uid || uid === primaryOwner) return false;
+    db.owners = (db.owners || []).filter(i => Number(i) !== uid);
+    saveDB(db);
+    return true;
+}
 
 // NOTE: grants STACK on any remaining time (matching extendPlanStack and the
 // shop's "renewals stack" promise). These used to do an absolute
@@ -542,13 +634,13 @@ function verifyWebPass(stored, input) {
 }
 
 function generateWebPass(uid) {
-    const db = getDB(); uid = Number(uid);
+    const db = getDB();
+    uid = parseUid(uid);
+    if (!uid || !db.users[uid]) return null;
     const pass = crypto.randomBytes(4).toString("hex").toUpperCase();
-    if (db.users[uid]) {
-        db.users[uid].web_pass = hashWebPass(pass);
-        db.users[uid].passwordHash = "";
-        saveDB(db);
-    }
+    db.users[uid].web_pass = hashWebPass(pass);
+    db.users[uid].passwordHash = "";
+    saveDB(db);
     return pass;
 }
 
@@ -580,25 +672,36 @@ function findUserByLogin(identifier) {
     const db = getDB();
     const raw = String(identifier || "").trim();
     if (!raw) return null;
-    if (/^\d+$/.test(raw) && db.users[Number(raw)]) {
-        return db.users[Number(raw)];
+    const uid = parseUid(raw);
+    if (uid && db.users[uid]) {
+        return db.users[uid];
     }
-    const lower = raw.toLowerCase();
+    const clean = raw.replace(/^@+/, "");
+    if (!clean) return null;
+    const lower = clean.toLowerCase();
     for (const u of Object.values(db.users || {})) {
         if (!u) continue;
-        if (u.username && String(u.username).toLowerCase() === lower) return u;
-        if (u.email && String(u.email).toLowerCase() === lower) return u;
+        if (u.username && String(u.username).trim().replace(/^@+/, "").toLowerCase() === lower) return u;
+        if (u.email && String(u.email).trim().toLowerCase() === lower) return u;
     }
     return null;
 }
 
+function resolveUser(identifier) {
+    return findUserByLogin(identifier);
+}
+
 function nextUserId(db) {
-    let maxId = 100000;
+    let maxId = Math.max(100000, parseUid(db?.meta?.lastUid) || 100000);
     for (const k of Object.keys(db.users || {})) {
-        const n = Number(k);
-        if (Number.isFinite(n) && n > maxId) maxId = n;
+        const n = parseUid(k);
+        if (n && n >= 100000 && n < 10000000 && n > maxId) maxId = n;
     }
-    return maxId + 1;
+    while (db.users && db.users[maxId + 1]) maxId++;
+    const nextId = maxId + 1;
+    if (!db.meta) db.meta = {};
+    db.meta.lastUid = nextId;
+    return nextId;
 }
 
 function registerWebUser({ username, password, name = "", email = "" }) {
@@ -755,11 +858,11 @@ function getStats() {
 module.exports = {
     getDB, saveDB, saveDBDebounced, registerUser, appendHistory, 
     isAdmin, isSub, isVIP, isFreeMode, isBanned, isOwner, 
-    addAdmin, removeAdmin, addSubscriber, removeSubscriber, addVIP, removeVIP, 
+    addAdmin, removeAdmin, addOwner, removeOwner, addSubscriber, removeSubscriber, addVIP, removeVIP, 
     banUser, unbanUser, createVoucher, redeemVoucher, 
     makeApiKey, generateApiKey, getUidByApiKey, setWebhook, setUserLang, getUserLang,
     setMaintenance, saveSessionMeta, deleteSessionMeta, generateWebPass, verifyWebPass, getStats,
     ensureUserRow, extendPlanStack, revokePlanDays, openSupport, isSupportOpen, closeSupport,
-    hashUserPassword, verifyUserPassword, findUserByLogin, registerWebUser, changeUserPassword, ensureOwnerAccount,
+    hashUserPassword, verifyUserPassword, findUserByLogin, parseUid, resolveUser, registerWebUser, changeUserPassword, ensureOwnerAccount,
     initDB, syncDB, dbBackend, storageInfo, warnStorageIfEphemeral, restoreDatabase
 };

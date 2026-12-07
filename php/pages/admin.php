@@ -63,7 +63,7 @@ if (is_post()) {
         $act = trim((string)($_POST['userAct'] ?? ''));
         $days = max(1, (int)($_POST['days'] ?? 30));
         if ($targetUid === '' || $act === '') {
-            set_flash('Target UID and action are required.', 'error');
+            set_flash('Target UID, @username, or email and action are required.', 'error');
             redirect('/admin');
         }
         $r = api_request('POST', '/api/admin/action', [
@@ -72,18 +72,37 @@ if (is_post()) {
             'targetUid' => $targetUid,
             'days' => $days,
         ], false, 6);
-        set_flash($r['ok'] ? 'User action (' . $act . ') applied to #' . $targetUid . '.' : 'Action failed.', $r['ok'] ? 'success' : 'error');
-        redirect('/admin?inspect=' . rawurlencode($targetUid));
+        $resolvedUid = (string)($r['data']['uid'] ?? '');
+        $errMsg = (string)($r['data']['error'] ?? $r['error'] ?? 'Action failed.');
+        set_flash($r['ok'] ? 'User action (' . $act . ') applied to #' . ($resolvedUid !== '' ? $resolvedUid : $targetUid) . '.' : $errMsg, $r['ok'] ? 'success' : 'error');
+        redirect('/admin?inspect=' . rawurlencode($resolvedUid !== '' ? $resolvedUid : $targetUid));
     }
 
     if ($action === 'add_note') {
         $targetUid = trim((string)($_POST['targetUid'] ?? ''));
         $text = trim((string)($_POST['text'] ?? ''));
+        $resolvedUid = $targetUid;
         if ($targetUid !== '' && $text !== '') {
             $r = api_request('POST', '/api/admin/user/' . rawurlencode($targetUid) . '/notes', ['text' => $text], false, 6);
-            set_flash($r['ok'] ? 'Admin note added.' : 'Failed to save note.', $r['ok'] ? 'success' : 'error');
+            if (!empty($r['data']['uid'])) $resolvedUid = (string)$r['data']['uid'];
+            $errMsg = (string)($r['data']['error'] ?? $r['error'] ?? 'Failed to save note.');
+            set_flash($r['ok'] ? 'Admin note added.' : $errMsg, $r['ok'] ? 'success' : 'error');
         }
-        redirect('/admin?inspect=' . rawurlencode($targetUid));
+        redirect('/admin?inspect=' . rawurlencode($resolvedUid));
+    }
+
+    if ($action === 'reset_pass') {
+        $targetUid = trim((string)($_POST['targetUid'] ?? ''));
+        if ($targetUid === '') {
+            set_flash('Target user is required.', 'error');
+            redirect('/admin');
+        }
+        $r = api_request('POST', '/api/admin/user/' . rawurlencode($targetUid) . '/reset-pass', [], false, 6);
+        $resolvedUid = (string)($r['data']['uid'] ?? $targetUid);
+        $newPass = (string)($r['data']['password'] ?? '');
+        $errMsg = (string)($r['data']['error'] ?? $r['error'] ?? 'Failed to reset web password.');
+        set_flash($r['ok'] ? 'Temporary Web Pass for #' . $resolvedUid . ': ' . $newPass : $errMsg, $r['ok'] ? 'success' : 'error');
+        redirect('/admin?inspect=' . rawurlencode($resolvedUid));
     }
 
     if ($action === 'backup_now' && $isOwner) {
@@ -108,10 +127,14 @@ $isMaintenance = !empty($statusRes['data']['maintenance']);
 
 $inspectUid = trim((string)($_GET['inspect'] ?? ''));
 $inspectData = null;
+$inspectNotFound = false;
 if ($inspectUid !== '') {
     $ir = api_request('GET', '/api/admin/user/' . rawurlencode($inspectUid), null, false, 4);
-    if ($ir['ok']) {
+    if ($ir['ok'] && !empty($ir['data']['user'])) {
         $inspectData = $ir['data'];
+        $inspectUid = (string)$ir['data']['user']['id'];
+    } else {
+        $inspectNotFound = true;
     }
 }
 
@@ -340,8 +363,8 @@ render_app_start('Admin Console', '/admin', $ctx);
       <input type="hidden" name="action" value="user_action">
       <div class="form-row">
         <div class="form-group">
-          <label class="form-label" for="act-uid">Target User ID</label>
-          <input class="input mono" id="act-uid" name="targetUid" value="<?= e($inspectUid) ?>" placeholder="e.g. 100003" required>
+          <label class="form-label" for="act-uid">Target UID / @Username / Email</label>
+          <input class="input mono" id="act-uid" name="targetUid" value="<?= e($inspectUid) ?>" placeholder="e.g. 100005, @hussein, or email" required>
         </div>
         <div class="form-group">
           <label class="form-label" for="act-days">Duration (Days)</label>
@@ -357,6 +380,10 @@ render_app_start('Admin Console', '/admin', $ctx);
         <button type="submit" name="userAct" value="unban" class="btn btn-secondary btn-sm">Unban</button>
         <button type="submit" name="userAct" value="add_adm" class="btn btn-ghost btn-sm">Make Admin</button>
         <button type="submit" name="userAct" value="rem_adm" class="btn btn-ghost btn-sm">Remove Admin</button>
+        <?php if ($isOwner): ?>
+          <button type="submit" name="userAct" value="add_own" class="btn btn-amber btn-sm">Make Owner</button>
+          <button type="submit" name="userAct" value="rem_own" class="btn btn-danger btn-sm">Remove Owner</button>
+        <?php endif; ?>
       </div>
     </form>
 
@@ -393,12 +420,12 @@ render_app_start('Admin Console', '/admin', $ctx);
     <div class="card-header">
       <div>
         <h2 class="card-title">Inspect User &amp; Notes</h2>
-        <p class="card-subtitle">Look up any user by numeric UID</p>
+        <p class="card-subtitle">Look up any user by UID, @username, or email</p>
       </div>
     </div>
 
     <form method="GET" action="/admin" class="inline-form" style="margin-bottom: 14px;">
-      <input type="text" name="inspect" class="input mono inline-stretch" value="<?= e($inspectUid) ?>" placeholder="Enter User ID...">
+      <input type="text" name="inspect" class="input mono inline-stretch" value="<?= e($inspectUid) ?>" placeholder="UID, @username, or email...">
       <button type="submit" class="btn btn-secondary btn-sm">Inspect</button>
     </form>
 
@@ -406,8 +433,16 @@ render_app_start('Admin Console', '/admin', $ctx);
       $iu = $inspectData['user'];
     ?>
       <div style="padding: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); margin-bottom: 12px;">
-        <div><strong><?= e($iu['name'] ?: $iu['username']) ?></strong> <span class="mono muted">@<?= e($iu['username'] ?? '') ?> (#<?= e((string)$iu['id']) ?>)</span></div>
-        <div class="small muted" style="margin-top: 4px; word-break: break-word;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <div><strong><?= e($iu['name'] ?: $iu['username']) ?></strong> <span class="mono muted">@<?= e($iu['username'] ?? '') ?> (#<?= e((string)$iu['id']) ?>)</span></div>
+          <form method="POST" action="/admin" style="display: inline;">
+            <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="action" value="reset_pass">
+            <input type="hidden" name="targetUid" value="<?= e((string)$iu['id']) ?>">
+            <button type="submit" class="btn btn-ghost btn-sm">Reset Web Pass</button>
+          </form>
+        </div>
+        <div class="small muted" style="margin-top: 6px; word-break: break-word;">
           <?php if (!empty($iu['email'])): ?>
             Email: <strong><?= e($iu['email']) ?></strong> &middot;
           <?php endif; ?>
@@ -436,6 +471,8 @@ render_app_start('Admin Console', '/admin', $ctx);
           <?php endforeach; ?>
         </div>
       <?php endif; ?>
+    <?php elseif ($inspectNotFound): ?>
+      <div class="empty-state">No user found matching <span class="mono"><?= e($inspectUid) ?></span>. Try numeric UID, @username, or email.</div>
     <?php else: ?>
       <div class="empty-state">Select "Inspect" on any user in the directory below.</div>
     <?php endif; ?>

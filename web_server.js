@@ -16,10 +16,10 @@ const { OWNER_ID, PORT, WEB_SECRET } = config;
 const { 
     getDB, saveDB, isAdmin, isVIP, isSub, isBanned, isOwner, setWebhook, setUserLang, 
     addSubscriber, removeSubscriber, addVIP, removeVIP, 
-    banUser, unbanUser, addAdmin, removeAdmin, 
+    banUser, unbanUser, addAdmin, removeAdmin, addOwner, removeOwner,
     getStats, makeApiKey, generateApiKey, getUidByApiKey, 
     setMaintenance, createVoucher, redeemVoucher, storageInfo, restoreDatabase,
-    findUserByLogin, verifyUserPassword, registerWebUser, changeUserPassword
+    findUserByLogin, parseUid, resolveUser, generateWebPass, verifyUserPassword, registerWebUser, changeUserPassword
 } = require("./database");
 
 const { warmupNodes, deleteSession, startSession, requestPairingCode, listUserSessions, listAllSessions } = require("./whatsapp");
@@ -198,7 +198,9 @@ function startServer() {
     }
     function requireAuth(req, res, next) {
         const user = verifyToken(readToken(req));
-        if (!user) return res.status(401).json({ ok: false, error: "Authentication required." });
+        const uid = parseUid(user?.uid);
+        if (!user || !uid || !getDB().users[uid]) return res.status(401).json({ ok: false, error: "Authentication required." });
+        user.uid = uid;
         req.user = user;
         next();
     }
@@ -217,25 +219,43 @@ function startServer() {
     }
 
     function assertSelfOrAdmin(req, res, uid) {
-        const nUid = Number(uid);
-        if (!req.user || (req.user.uid !== nUid && !isAdmin(req.user.uid))) {
+        const nUid = parseUid(uid);
+        if (!nUid) {
+            res.status(400).json({ ok: false, error: "Invalid UID." });
+            return false;
+        }
+        if (!req.user || (Number(req.user.uid) !== nUid && !isAdmin(req.user.uid))) {
             res.status(403).json({ ok: false, error: "Forbidden." });
             return false;
         }
-        return true;
+        return nUid;
+    }
+
+    function resolveAdminTarget(res, identifier) {
+        const user = resolveUser(identifier);
+        const uid = user ? parseUid(user.id) : null;
+        if (!user || !uid) {
+            res.status(404).json({ ok: false, error: "User not found." });
+            return null;
+        }
+        return { user, uid };
     }
 
     // ── 👑 ADMIN AUTH GUARD ─────────────────────────────────────────
     function requireAdmin(req, res, next) {
         const user = verifyToken(readToken(req));
-        if (!user || !isAdmin(user.uid)) return res.status(403).json({ ok: false, error: "Admin access required." });
+        const uid = parseUid(user?.uid);
+        if (!user || !uid || !getDB().users[uid] || !isAdmin(uid)) return res.status(403).json({ ok: false, error: "Admin access required." });
+        user.uid = uid;
         req.user = user;
-        req.adminUid = user.uid;
+        req.adminUid = uid;
         next();
     }
     function requireOwner(req, res, next) {
         const user = verifyToken(readToken(req));
-        if (!user || !isOwner(user.uid)) return res.status(403).json({ ok: false, error: "Owner access required." });
+        const uid = parseUid(user?.uid);
+        if (!user || !uid || !getDB().users[uid] || !isOwner(uid)) return res.status(403).json({ ok: false, error: "Owner access required." });
+        user.uid = uid;
         req.user = user;
         next();
     }
@@ -257,16 +277,19 @@ function startServer() {
         db.meta.auditLogs = db.meta.auditLogs.slice(0, 500);
         saveDB(db);
     }
-    function userFeature(uid) {
-        const db = ensureFeatureDB(getDB()); const id=String(uid);
-        if (!db.users[id]) db.users[id] = { id:Number(uid), name:"Unknown", username:"NoUser", count:0, banned:false };
+    function userFeature(identifier) {
+        const db = ensureFeatureDB(getDB());
+        const resolved = resolveUser(identifier);
+        const nUid = resolved ? parseUid(resolved.id) : parseUid(identifier);
+        if (!nUid || !db.users[nUid]) return null;
+        const id = String(nUid);
         const u = db.users[id];
         if (!u.savedLists) u.savedLists = [];
         if (!u.scanTemplates) u.scanTemplates = [];
         if (!u.files) u.files = [];
         if (!u.notes) u.notes = [];
         if (!u.apiKeys) u.apiKeys = [];
-        return { db, u, id };
+        return { db, u, id, uid: nUid };
     }
     if (!state.jobQueue) state.jobQueue = [];
     function startWebCheckJob(uid, numbers) {
@@ -679,20 +702,22 @@ function startServer() {
         try {
             const { uid, phone, type } = req.body;
             if (!uid || !phone) return res.status(400).json({ ok: false, error: "Missing parameters." });
-            if (!assertSelfOrAdmin(req, res, uid)) return;
+            const nUid = assertSelfOrAdmin(req, res, uid);
+            if (!nUid) return;
 
             const num = String(phone).replace(/[^0-9]/g, "");
             const db = getDB();
-            const u = db.users[Number(uid)]?.name || uid;
+            if (!db.users[nUid]) return res.status(404).json({ ok: false, error: "User not found." });
+            const u = db.users[nUid].name || String(nUid);
             const sessionType = String(type || "").toLowerCase() === "public" ? "public" : "private";
             
             // Notify Admin Bell
             state.pushNotification(`Session Pairing Requested by ${u} (${sessionType})`, 'info');
             
-            const slot = `s_${uid}_${Date.now()}`;
+            const slot = `s_${nUid}_${Date.now()}`;
             
             // Start Socket Process
-            await startSession(slot, u, { id: Number(uid), name: u, username: "N/A" }, sessionType);
+            await startSession(slot, u, { id: nUid, name: u, username: db.users[nUid].username || "N/A" }, sessionType);
             
             // Wait for Baileys to Boot
             await new Promise(r => setTimeout(r, 6000));
@@ -709,8 +734,9 @@ function startServer() {
 
     // ── My Sessions — user self-service (list / delete / reconnect) ──
     app.get("/api/my-sessions", requireAuth, (req, res) => {
-        const target = req.query.uid ? Number(req.query.uid) : req.user.uid;
-        if (target !== req.user.uid && !isAdmin(req.user.uid)) return res.status(403).json({ ok: false, error: "Not allowed." });
+        const rawTarget = req.query.uid !== undefined && String(req.query.uid).trim() !== "" ? req.query.uid : req.user.uid;
+        const target = assertSelfOrAdmin(req, res, rawTarget);
+        if (!target) return;
         res.json({ ok: true, sessions: listUserSessions(target) });
     });
 
@@ -763,13 +789,15 @@ function startServer() {
 
     // ── Checker Controls ──
     app.get("/api/progress/:uid", requireAuth, (req, res) => {
-        if (!assertSelfOrAdmin(req, res, req.params.uid)) return;
-        res.json({ ok: true, progress: state.getWebState(req.params.uid) || null, results: state.lastResults[req.params.uid] || { reg: [], unreg: [], failed: [] } });
+        const nUid = assertSelfOrAdmin(req, res, req.params.uid);
+        if (!nUid) return;
+        res.json({ ok: true, progress: state.getWebState(nUid) || null, results: state.lastResults[nUid] || { reg: [], unreg: [], failed: [] } });
     });
 
     app.post("/api/start-check", requireAuth, (req, res) => {
-        const uid = Number(req.body.uid || req.user.uid);
-        if (!assertSelfOrAdmin(req, res, uid)) return;
+        const rawUid = req.body.uid !== undefined && req.body.uid !== "" ? req.body.uid : req.user.uid;
+        const uid = assertSelfOrAdmin(req, res, rawUid);
+        if (!uid) return;
         if (!Array.isArray(req.body.numbers)) return res.status(400).json({ ok: false, error: "numbers must be an array" });
         const numbers = req.body.numbers.map(n => String(n).replace(/[^0-9]/g, "")).filter(n => n.length >= 7 && n.length <= 15);
         if (!numbers.length) return res.status(400).json({ ok: false, error: "No valid numbers" });
@@ -779,14 +807,16 @@ function startServer() {
     });
 
     app.post("/api/cancel/:uid", requireAuth, (req, res) => {
-        if (!assertSelfOrAdmin(req, res, req.params.uid)) return;
-        state.cancelUser(req.params.uid);
+        const nUid = assertSelfOrAdmin(req, res, req.params.uid);
+        if (!nUid) return;
+        state.cancelUser(nUid);
         res.json({ ok: true });
     });
 
     app.post("/api/reset", requireAuth, (req, res) => {
-        const uid = Number(req.body.uid || req.user.uid);
-        if (!assertSelfOrAdmin(req, res, uid)) return;
+        const rawUid = req.body.uid !== undefined && req.body.uid !== "" ? req.body.uid : req.user.uid;
+        const uid = assertSelfOrAdmin(req, res, rawUid);
+        if (!uid) return;
         if (isAdmin(req.user.uid) && req.body.global === true) {
             state.processingUsers.clear();
             Object.keys(global.webState || {}).forEach(k => { if (global.webState[k]) global.webState[k].status = "Cancelled"; });
@@ -798,21 +828,24 @@ function startServer() {
     });
     
     app.get("/api/history/:uid", requireAuth, (req, res) => {
-        if (!assertSelfOrAdmin(req, res, req.params.uid)) return;
-        res.json({ ok: true, history: getDB().history[Number(req.params.uid)] || [] });
+        const nUid = assertSelfOrAdmin(req, res, req.params.uid);
+        if (!nUid) return;
+        res.json({ ok: true, history: getDB().history[nUid] || [] });
     });
 
     app.get("/api/resume-info/:uid", requireAuth, (req, res) => {
-        if (!assertSelfOrAdmin(req, res, req.params.uid)) return;
-        const file = path.join(config.DATA_ROOT, "job_state", `${Number(req.params.uid)}.json`);
+        const nUid = assertSelfOrAdmin(req, res, req.params.uid);
+        if (!nUid) return;
+        const file = path.join(config.DATA_ROOT, "job_state", `${nUid}.json`);
         if (!fs.existsSync(file)) return res.json({ ok:true, job:null });
         try { res.json({ ok:true, job: JSON.parse(fs.readFileSync(file, "utf8")) }); }
         catch (_) { res.json({ ok:true, job:null }); }
     });
 
     app.post("/api/resume-job", requireAuth, (req, res) => {
-        const uid = Number(req.body.uid || req.user.uid);
-        if (!assertSelfOrAdmin(req, res, uid)) return;
+        const rawUid = req.body.uid !== undefined && req.body.uid !== "" ? req.body.uid : req.user.uid;
+        const uid = assertSelfOrAdmin(req, res, rawUid);
+        if (!uid) return;
         const file = path.join(config.DATA_ROOT, "job_state", `${uid}.json`);
         if (!fs.existsSync(file)) return res.status(404).json({ ok:false, error:"No resumable job" });
         let job; try { job = JSON.parse(fs.readFileSync(file, "utf8")); } catch (_) {}
@@ -838,19 +871,66 @@ function startServer() {
         res.json({ ok:true, jobs, queued });
     });
 
-    app.get("/api/lists", requireAuth, (req, res) => { const {u}=userFeature(req.user.uid); res.json({ok:true, lists:u.savedLists}); });
-    app.post("/api/lists", requireAuth, (req, res) => { const {db,u}=userFeature(req.user.uid); const nums=(req.body.numbers||[]).map(n=>String(n).replace(/[^0-9]/g,'')).filter(n=>n.length>=7&&n.length<=15); const list={id:crypto.randomBytes(8).toString('hex'), name:String(req.body.name||`List ${Date.now()}`), numbers:[...new Set(nums)], createdAt:new Date().toISOString()}; u.savedLists.unshift(list); saveDB(db); audit(req.user.uid,'list_create',list.id,{count:list.numbers.length}); res.json({ok:true,list}); });
-    app.delete("/api/lists/:id", requireAuth, (req, res) => { const {db,u}=userFeature(req.user.uid); u.savedLists=u.savedLists.filter(x=>x.id!==req.params.id); saveDB(db); audit(req.user.uid,'list_delete',req.params.id); res.json({ok:true}); });
+    app.get("/api/lists", requireAuth, (req, res) => { const feat=userFeature(req.user.uid); if (!feat) return res.status(404).json({ok:false,error:"User not found."}); res.json({ok:true, lists:feat.u.savedLists}); });
+    app.post("/api/lists", requireAuth, (req, res) => { const feat=userFeature(req.user.uid); if (!feat) return res.status(404).json({ok:false,error:"User not found."}); const {db,u}=feat; const nums=(req.body.numbers||[]).map(n=>String(n).replace(/[^0-9]/g,'')).filter(n=>n.length>=7&&n.length<=15); const list={id:crypto.randomBytes(8).toString('hex'), name:String(req.body.name||`List ${Date.now()}`), numbers:[...new Set(nums)], createdAt:new Date().toISOString()}; u.savedLists.unshift(list); saveDB(db); audit(req.user.uid,'list_create',list.id,{count:list.numbers.length}); res.json({ok:true,list}); });
+    app.delete("/api/lists/:id", requireAuth, (req, res) => { const feat=userFeature(req.user.uid); if (!feat) return res.status(404).json({ok:false,error:"User not found."}); const {db,u}=feat; u.savedLists=u.savedLists.filter(x=>x.id!==req.params.id); saveDB(db); audit(req.user.uid,'list_delete',req.params.id); res.json({ok:true}); });
 
-    app.get("/api/templates", requireAuth, (req, res) => { const {u}=userFeature(req.user.uid); res.json({ok:true, templates:u.scanTemplates}); });
-    app.post("/api/templates", requireAuth, (req, res) => { const {db,u}=userFeature(req.user.uid); const tpl={id:crypto.randomBytes(8).toString('hex'), name:String(req.body.name||'Template'), deepScan:req.body.deepScan!==false, speed:String(req.body.speed||'balanced'), createdAt:new Date().toISOString()}; u.scanTemplates.unshift(tpl); saveDB(db); audit(req.user.uid,'template_create',tpl.id,tpl); res.json({ok:true,template:tpl}); });
+    app.get("/api/templates", requireAuth, (req, res) => { const feat=userFeature(req.user.uid); if (!feat) return res.status(404).json({ok:false,error:"User not found."}); res.json({ok:true, templates:feat.u.scanTemplates}); });
+    app.post("/api/templates", requireAuth, (req, res) => { const feat=userFeature(req.user.uid); if (!feat) return res.status(404).json({ok:false,error:"User not found."}); const {db,u}=feat; const tpl={id:crypto.randomBytes(8).toString('hex'), name:String(req.body.name||'Template'), deepScan:req.body.deepScan!==false, speed:String(req.body.speed||'balanced'), createdAt:new Date().toISOString()}; u.scanTemplates.unshift(tpl); saveDB(db); audit(req.user.uid,'template_create',tpl.id,tpl); res.json({ok:true,template:tpl}); });
 
     app.get("/api/admin/audit", requireAdmin, (req, res) => { const db=ensureFeatureDB(getDB()); res.json({ok:true, logs:db.meta.auditLogs||[]}); });
-    app.get("/api/admin/user/:uid", requireAdmin, (req,res)=>{ const db=ensureFeatureDB(getDB()); const u=db.users[Number(req.params.uid)]||db.users[String(req.params.uid)]; res.json({ok:!!u,user:u||null,history:db.history[Number(req.params.uid)]||[]}); });
-    app.post("/api/admin/user/:uid/notes", requireAdmin, (req,res)=>{ const {db,u}=userFeature(req.params.uid); u.notes.unshift({id:Date.now(), admin:req.user.uid, text:String(req.body.text||''), ts:new Date().toISOString()}); saveDB(db); audit(req.user.uid,'admin_note',req.params.uid,{text:req.body.text}); res.json({ok:true,notes:u.notes}); });
-    app.post("/api/admin/user/:uid/reset-pass", requireAdmin, (req,res)=>{ const {generateWebPass}=require('./database'); const pass=generateWebPass(req.params.uid); audit(req.user.uid,'reset_web_pass',req.params.uid); res.json({ok:true,password:pass}); });
-    app.post("/api/admin/user/:uid/payment", requireAdmin, (req,res)=>{ const {db,u}=userFeature(req.params.uid); if(!u.payments) u.payments=[]; u.payments.unshift({id:Date.now(), amount:req.body.amount||0, method:req.body.method||'manual', note:req.body.note||'', ts:new Date().toISOString(), admin:req.user.uid}); saveDB(db); audit(req.user.uid,'payment_record',req.params.uid,{amount:req.body.amount}); res.json({ok:true,payments:u.payments}); });
-    app.post("/api/admin/user/:uid/ban-toggle", requireAdmin, (req,res)=>{ const db=getDB(); const id=Number(req.params.uid); if(!db.users[id]) return res.status(404).json({ok:false}); db.users[id].banned=!db.users[id].banned; if(db.users[id].banned && !db.banned.includes(id)) db.banned.push(id); if(!db.users[id].banned) db.banned=db.banned.filter(x=>x!==id); saveDB(db); audit(req.user.uid,'ban_toggle',id,{banned:db.users[id].banned}); res.json({ok:true,banned:db.users[id].banned}); });
+    app.get("/api/admin/user/:uid", requireAdmin, (req, res) => {
+        const resolved = resolveAdminTarget(res, req.params.uid);
+        if (!resolved) return;
+        const db = ensureFeatureDB(getDB());
+        res.json({ ok: true, uid: resolved.uid, user: resolved.user, history: db.history[resolved.uid] || [] });
+    });
+    app.post("/api/admin/user/:uid/notes", requireAdmin, (req, res) => {
+        const resolved = resolveAdminTarget(res, req.params.uid);
+        if (!resolved) return;
+        const feat = userFeature(resolved.uid);
+        if (!feat) return res.status(404).json({ ok: false, error: "User not found." });
+        const { db, u } = feat;
+        const text = String(req.body.text || "").trim();
+        if (!text) return res.status(400).json({ ok: false, error: "Note text is required." });
+        u.notes.unshift({ id: Date.now(), admin: req.user.uid, text, ts: new Date().toISOString() });
+        saveDB(db);
+        audit(req.user.uid, "admin_note", resolved.uid, { text });
+        res.json({ ok: true, uid: resolved.uid, notes: u.notes });
+    });
+    app.post("/api/admin/user/:uid/reset-pass", requireAdmin, (req, res) => {
+        const resolved = resolveAdminTarget(res, req.params.uid);
+        if (!resolved) return;
+        const pass = generateWebPass(resolved.uid);
+        if (!pass) return res.status(404).json({ ok: false, error: "User not found." });
+        audit(req.user.uid, "reset_web_pass", resolved.uid);
+        res.json({ ok: true, uid: resolved.uid, password: pass });
+    });
+    app.post("/api/admin/user/:uid/payment", requireAdmin, (req, res) => {
+        const resolved = resolveAdminTarget(res, req.params.uid);
+        if (!resolved) return;
+        const feat = userFeature(resolved.uid);
+        if (!feat) return res.status(404).json({ ok: false, error: "User not found." });
+        const { db, u } = feat;
+        if (!u.payments) u.payments = [];
+        u.payments.unshift({ id: Date.now(), amount: req.body.amount || 0, method: req.body.method || "manual", note: req.body.note || "", ts: new Date().toISOString(), admin: req.user.uid });
+        saveDB(db);
+        audit(req.user.uid, "payment_record", resolved.uid, { amount: req.body.amount });
+        res.json({ ok: true, uid: resolved.uid, payments: u.payments });
+    });
+    app.post("/api/admin/user/:uid/ban-toggle", requireAdmin, (req, res) => {
+        const resolved = resolveAdminTarget(res, req.params.uid);
+        if (!resolved) return;
+        if (isOwner(resolved.uid)) return res.status(403).json({ ok: false, error: "Cannot ban an Owner." });
+        const db = getDB();
+        const id = resolved.uid;
+        db.users[id].banned = !db.users[id].banned;
+        if (db.users[id].banned && !db.banned.includes(id)) db.banned.push(id);
+        if (!db.users[id].banned) db.banned = db.banned.filter(x => Number(x) !== id);
+        saveDB(db);
+        audit(req.user.uid, "ban_toggle", id, { banned: db.users[id].banned });
+        res.json({ ok: true, uid: id, banned: db.users[id].banned });
+    });
 
     app.get("/api/admin/plans", requireAdmin, (req,res)=>{ const db=ensureFeatureDB(getDB()); res.json({ok:true,plans:db.meta.plans}); });
     app.post("/api/admin/plans", requireOwner, (req,res)=>{ const db=ensureFeatureDB(getDB()); db.meta.plans=req.body.plans||db.meta.plans; saveDB(db); audit(req.user.uid,'plans_update','plans',db.meta.plans); res.json({ok:true,plans:db.meta.plans}); });
@@ -864,9 +944,9 @@ function startServer() {
     app.post("/api/webhook/test", requireAuth, async (req,res)=>{ const db=ensureFeatureDB(getDB()); const u=db.users[req.user.uid]; if(!u?.webhookUrl) return res.status(400).json({ok:false,error:'Webhook URL not set'}); let ok=false, status=0, error=''; try{ const r=await fetch(u.webhookUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event:'test',userId:req.user.uid,ts:new Date().toISOString()})}); ok=r.ok; status=r.status; }catch(e){ error=e.message; } const log={id:Date.now(),ts:new Date().toISOString(),ok,status,error,type:'test'}; if(!db.meta.webhookLogs[String(req.user.uid)]) db.meta.webhookLogs[String(req.user.uid)]=[]; db.meta.webhookLogs[String(req.user.uid)].unshift(log); saveDB(db); res.json({ok,log}); });
 
     app.post("/api/api-key/revoke", requireAuth, (req,res)=>{ const db=getDB(); if(db.users[req.user.uid]) db.users[req.user.uid].apiKey=null; saveDB(db); audit(req.user.uid,'api_key_revoke',req.user.uid); res.json({ok:true}); });
-    app.post("/api/api-key/secondary", requireAuth, (req,res)=>{ if (!isSub(req.user.uid)) return res.status(403).json({ ok: false, error: "PRO/VIP required." }); const {db,u}=userFeature(req.user.uid); const days=req.body.expiry==="7"?7:(req.body.expiry==="30"?30:null); const key=makeApiKey(); u.apiKeys.unshift({key,createdAt:new Date().toISOString(),expiresAt:days?Date.now()+days*86400000:null,active:true}); saveDB(db); audit(req.user.uid,'api_key_secondary',req.user.uid,{days}); res.json({ok:true,key,expiresInDays:days}); });
+    app.post("/api/api-key/secondary", requireAuth, (req,res)=>{ if (!isSub(req.user.uid)) return res.status(403).json({ ok: false, error: "PRO/VIP required." }); const feat=userFeature(req.user.uid); if(!feat) return res.status(404).json({ok:false,error:"User not found."}); const {db,u}=feat; const days=req.body.expiry==="7"?7:(req.body.expiry==="30"?30:null); const key=makeApiKey(); u.apiKeys.unshift({key,createdAt:new Date().toISOString(),expiresAt:days?Date.now()+days*86400000:null,active:true}); saveDB(db); audit(req.user.uid,'api_key_secondary',req.user.uid,{days}); res.json({ok:true,key,expiresInDays:days}); });
 
-    app.get("/api/files", requireAuth, (req,res)=>{ const {u}=userFeature(req.user.uid); res.json({ok:true,files:u.files||[]}); });
+    app.get("/api/files", requireAuth, (req,res)=>{ const feat=userFeature(req.user.uid); if(!feat) return res.status(404).json({ok:false,error:"User not found."}); res.json({ok:true,files:feat.u.files||[]}); });
     app.post("/api/share-result", requireAuth, (req,res)=>{ const db=ensureFeatureDB(getDB()); const id=crypto.randomBytes(8).toString('hex'); const payload={id,uid:req.user.uid,createdAt:new Date().toISOString(),expiresAt:Date.now()+86400000,results:state.lastResults[req.user.uid]||{reg:[],unreg:[],failed:[]}}; db.meta.shares[id]=payload; saveDB(db); audit(req.user.uid,'share_create',id); res.json({ok:true,id,url:`/share/${id}`}); });
     app.get("/api/share/:id", (req,res)=>{ const db=ensureFeatureDB(getDB()); if(db.meta?.featureFlags?.publicShare===false) return res.status(403).json({ok:false,error:'Public share disabled'}); const sh=db.meta.shares[req.params.id]; if(!sh||sh.expiresAt<Date.now()) return res.status(404).json({ok:false,error:'Share expired/not found'}); const {uid:_u,...safe}=sh; res.json({ok:true,share:safe}); });
 
@@ -991,27 +1071,41 @@ function startServer() {
     });
 
     app.post("/api/admin/action", requireAdmin, (req, res) => {
-        const { action, targetUid, days } = req.body; 
-        const tUid = Number(targetUid);
+        const { action, targetUid, days } = req.body || {};
+        const resolved = resolveAdminTarget(res, targetUid);
+        if (!resolved) return;
+        const tUid = resolved.uid;
+        if (["add_own", "rem_own"].includes(action) && !isOwner(req.user.uid)) {
+            return res.status(403).json({ ok: false, error: "Only an Owner can modify Owner roles." });
+        }
+        if (action === "rem_own" && tUid === (parseUid(OWNER_ID) || 1)) {
+            return res.status(403).json({ ok: false, error: "Cannot revoke primary Owner." });
+        }
+        if (action === "rem_own" && tUid === Number(req.user.uid)) {
+            return res.status(403).json({ ok: false, error: "Cannot revoke your own Owner role." });
+        }
         if (isOwner(tUid) && ["ban", "rem_adm"].includes(action)) {
             return res.status(403).json({ ok: false, error: "Cannot ban or revoke admin rights from an Owner." });
         }
-        
-        // V4 Dynamic Actions
-        if (action === 'add_sub') addSubscriber(tUid, days || 30);
-        else if (action === 'add_vip') addVIP(tUid, days || 30);
-        else {
-            const a = { 
-                rem_sub: () => removeSubscriber(tUid), 
-                rem_vip: () => removeVIP(tUid),
-                ban:     () => banUser(tUid), 
-                unban:   () => unbanUser(tUid), 
-                add_adm: () => addAdmin(tUid), 
-                rem_adm: () => removeAdmin(tUid) 
-            }[action];
-            if (a) a();
-        }
-        res.json({ ok: true });
+
+        const nDays = Math.max(1, Number(days) || 30);
+        const actions = {
+            add_sub: () => addSubscriber(tUid, nDays),
+            add_vip: () => addVIP(tUid, nDays),
+            rem_sub: () => removeSubscriber(tUid),
+            rem_vip: () => removeVIP(tUid),
+            ban:     () => banUser(tUid),
+            unban:   () => unbanUser(tUid),
+            add_adm: () => addAdmin(tUid),
+            rem_adm: () => removeAdmin(tUid),
+            add_own: () => addOwner(tUid),
+            rem_own: () => removeOwner(tUid),
+        };
+        const fn = actions[action];
+        if (!fn) return res.status(400).json({ ok: false, error: "Unknown action." });
+        fn();
+        audit(req.user.uid, `admin_${action}`, tUid, { days: nDays });
+        res.json({ ok: true, uid: tUid, username: resolved.user.username || null });
     });
 
     app.post("/api/admin/broadcast", requireAdmin, async (req, res) => {

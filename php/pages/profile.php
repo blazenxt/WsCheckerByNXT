@@ -264,7 +264,7 @@ render_app_start('Account & API', $activeRoute ?? '/profile', $ctx);
             <tr>
               <td><span class="badge <?= $ok ? 'badge-success' : 'badge-danger' ?>"><?= $ok ? 'Delivered' : 'Failed' ?></span></td>
               <td class="mono small"><?= e($log['type'] ?? 'webhook') ?></td>
-              <td class="small"><?= e(fmt_iso_short($log['ts'] ?? null)) ?></td>
+              <td class="small"><?= time_local($log['ts'] ?? null, 'short-tz') ?></td>
               <td class="num-col mono"><?= e((string)($log['status'] ?? '—')) ?></td>
               <td class="small muted"><?= e($log['error'] ?? '—') ?></td>
             </tr>
@@ -333,7 +333,7 @@ render_app_start('Account & API', $activeRoute ?? '/profile', $ctx);
                   </span>
                 </td>
                 <td class="mono small"><?= e($dev['ip'] ?? '—') ?></td>
-                <td class="small"><?= e(fmt_iso_short($dev['lastLogin'] ?? null)) ?></td>
+                <td class="small"><?= time_local($dev['lastLogin'] ?? null, 'datetime-tz') ?></td>
               </tr>
             <?php endforeach; ?>
           </tbody>

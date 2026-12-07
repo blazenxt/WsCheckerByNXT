@@ -91,7 +91,7 @@ render_app_start('Saved Lists', '/lists', $ctx);
               <div>
                 <strong><?= e($l['name'] ?? 'Untitled') ?></strong>
                 <span class="badge mono" style="margin-left: 6px;"><?= count($nums) ?> nums</span>
-                <div class="small muted" style="margin-top: 3px;"><?= e(fmt_iso_short($l['createdAt'] ?? null)) ?></div>
+                <div class="small muted" style="margin-top: 3px;"><?= time_local($l['createdAt'] ?? null, 'datetime-tz') ?></div>
               </div>
               <div class="inline-form">
                 <a href="/checker?list=<?= e(rawurlencode($lid)) ?>" class="btn btn-primary btn-sm"><?= icon('play') ?> Load in Checker</a>

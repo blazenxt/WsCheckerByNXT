@@ -33,7 +33,7 @@ render_app_start('Audit Logs', '/audit', $ctx);
         <tbody>
           <?php foreach ($logs as $row): ?>
             <tr>
-              <td class="small mono"><?= e(fmt_iso_short($row['ts'] ?? null)) ?></td>
+              <td class="small mono"><?= time_local($row['ts'] ?? null, 'datetime-tz') ?></td>
               <td><span class="badge badge-warning mono"><?= e((string)($row['action'] ?? '')) ?></span></td>
               <td class="mono small">#<?= e((string)($row['actor'] ?? '')) ?></td>
               <td class="mono small"><?= e((string)($row['target'] ?? '—')) ?></td>

@@ -177,7 +177,7 @@ render_app_start('Ticket Desk', '/admin-tickets', $ctx);
             <div style="white-space: pre-wrap;"><?= e($m['text'] ?? '') ?></div>
             <div class="chat-meta">
               <strong><?= e($m['authorName'] ?? ($isStaff ? 'Support Staff' : 'User')) ?></strong>
-              &middot; <?= e(fmt_iso_short($m['ts'] ?? null)) ?>
+              &middot; <?= time_local($m['ts'] ?? null, 'short-tz') ?>
             </div>
           </div>
         <?php endforeach; ?>

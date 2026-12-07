@@ -169,7 +169,7 @@ function render_public_end(array $ctx): void
     </div>
   </footer>
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/php-assets/app.js?v=202612074"></script>
+  <script src="/php-assets/app.js?v=202612076"></script>
 </body>
 </html>
 <?php
@@ -371,9 +371,9 @@ function render_app_end(array $ctx, array $scripts = []): void
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/php-assets/app.js?v=202612074"></script>
+  <script src="/php-assets/app.js?v=202612076"></script>
   <?php foreach ($scripts as $src): ?>
-    <script src="<?= e($src) ?>?v=202612074"></script>
+    <script src="<?= e($src) ?>?v=202612076"></script>
   <?php endforeach; ?>
 </body>
 </html>

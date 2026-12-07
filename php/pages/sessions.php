@@ -109,7 +109,7 @@ render_app_start('WhatsApp Nodes', '/sessions', $ctx);
             <div class="mono small muted" style="margin-top: 8px; word-break: break-all;">
               ID: <?= e($sid) ?>
               <?php if (!empty($s['connectedAt'])): ?>
-                &middot; Connected <?= e(date('M j', (int)round(((float)$s['connectedAt']) / 1000))) ?>
+                &middot; Connected <?= time_local(gmdate('c', (int)round(((float)$s['connectedAt']) / 1000)), 'short') ?>
               <?php endif; ?>
             </div>
             <?php if (!empty($s['banFlag'])): ?>

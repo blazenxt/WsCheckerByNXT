@@ -273,5 +273,26 @@ function fmt_iso_short(?string $iso): string
         return '—';
     }
     $ts = strtotime($iso);
-    return $ts ? date('M j, Y · H:i', $ts) : $iso;
+    return $ts ? gmdate('M j, Y · H:i', $ts) : $iso;
+}
+
+function time_local(?string $iso, string $fmt = 'datetime'): string
+{
+    if (!$iso) {
+        return '—';
+    }
+    $ts = strtotime($iso);
+    if (!$ts) {
+        return e($iso);
+    }
+    $isoUtc = gmdate('c', $ts);
+    $fallback = match ($fmt) {
+        'date'        => gmdate('M j, Y', $ts),
+        'month'       => gmdate('M Y', $ts),
+        'short'       => gmdate('M j, H:i', $ts),
+        'short-tz'    => gmdate('M j, H:i', $ts),
+        'datetime-tz' => gmdate('M j, Y, H:i', $ts),
+        default       => gmdate('M j, Y · H:i', $ts),
+    };
+    return '<time class="local-dt" datetime="' . e($isoUtc) . '" data-fmt="' . e($fmt) . '">' . e($fallback) . '</time>';
 }

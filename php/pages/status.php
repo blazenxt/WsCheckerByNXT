@@ -107,7 +107,7 @@ $firstDate = !empty($days90[0]['date']) ? $days90[0]['date'] : gmdate('Y-m-d', t
 $lastDate = !empty($days90) ? (string)($days90[count($days90) - 1]['date'] ?? gmdate('Y-m-d')) : gmdate('Y-m-d');
 $periodLabel = gmdate('M Y', strtotime($firstDate . ' UTC')) . ' - ' . gmdate('M Y', strtotime($lastDate . ' UTC'));
 $sinceLabel = gmdate('M j, Y', strtotime($trackingSince . ' UTC'));
-$checkedLabel = gmdate('M j, H:i', strtotime($checkedAt)) . ' UTC';
+$checkedLabel = gmdate('M j, H:i', strtotime($checkedAt));
 
 $incLabels = [
     'investigating' => 'Investigating',
@@ -129,7 +129,7 @@ render_public_start('System Status', $ctx, '/status');
       <img src="<?= e(brand_logo_src($ctx['brand'])) ?>" alt="<?= e($ctx['brand']['appName']) ?>" class="status-head-logo">
       <div>
         <h1 class="status-head-title"><?= e($ctx['brand']['appName']) ?> Status</h1>
-        <div class="status-head-sub">Last checked <span class="mono"><?= e($checkedLabel) ?></span></div>
+        <div class="status-head-sub">Last checked <?= time_local($checkedAt, 'short-tz') ?></div>
       </div>
     </div>
     <div class="status-head-actions">
@@ -225,7 +225,7 @@ render_public_start('System Status', $ctx, '/status');
               </div>
               <?php if ($latestUpd): ?>
                 <div style="margin-top: 4px;"><?= e((string)($latestUpd['message'] ?? '')) ?></div>
-                <div class="muted" style="font-size: 11.5px; margin-top: 3px;"><?= e(fmt_iso_short($latestUpd['ts'] ?? $ai['updatedAt'] ?? null)) ?></div>
+                <div class="muted" style="font-size: 11.5px; margin-top: 3px;"><?= time_local($latestUpd['ts'] ?? $ai['updatedAt'] ?? null, 'datetime-tz') ?></div>
               <?php endif; ?>
             </div>
           <?php endforeach; ?>
@@ -243,7 +243,7 @@ render_public_start('System Status', $ctx, '/status');
         <span>System status</span>
       </div>
       <div class="arena-period-nav">
-        <span class="mono"><?= e($periodLabel) ?></span>
+        <span id="status-period-label" class="mono"><?= e($periodLabel) ?></span>
       </div>
     </div>
     <div class="comp-list">
@@ -296,7 +296,7 @@ render_public_start('System Status', $ctx, '/status');
 
             <div class="comp-legend">
               <span><span class="comp-legend-desk">90 days ago</span><span class="comp-legend-mob">45 days ago</span></span>
-              <span>Monitoring since <?= e($sinceLabel) ?> (<?= $trackedDays ?> <?= $trackedDays === 1 ? 'day' : 'days' ?> recorded)</span>
+              <span>Monitoring since <span class="js-since-date"><?= e($sinceLabel) ?></span> (<?= $trackedDays ?> <?= $trackedDays === 1 ? 'day' : 'days' ?> recorded)</span>
               <span>Today</span>
             </div>
           </div>
@@ -353,9 +353,9 @@ render_public_start('System Status', $ctx, '/status');
               <div>
                 <div style="font-weight: 600; font-size: 14px; color: var(--text);"><?= e((string)($inc['title'] ?? 'Incident')) ?></div>
                 <div class="small muted" style="margin-top: 3px;">
-                  <?= e(fmt_iso_short($inc['createdAt'] ?? null)) ?>
+                  <?= time_local($inc['createdAt'] ?? null, 'datetime-tz') ?>
                   <?php if (!empty($inc['resolvedAt'])): ?>
-                    &middot; Resolved <?= e(fmt_iso_short($inc['resolvedAt'])) ?>
+                    &middot; Resolved <?= time_local($inc['resolvedAt'], 'short-tz') ?>
                   <?php endif; ?>
                   <?php if (!empty($inc['components'])): ?>
                     &middot; <?= e(implode(', ', array_map(static fn($c) => $compNamesMap[$c] ?? $c, (array)$inc['components']))) ?>
@@ -371,7 +371,7 @@ render_public_start('System Status', $ctx, '/status');
                   <div class="inc-step">
                     <div class="inc-step-meta">
                       <strong><?= e($incLabels[$upd['status'] ?? ''] ?? ucfirst((string)($upd['status'] ?? ''))) ?></strong>
-                      &middot; <?= e(fmt_iso_short($upd['ts'] ?? null)) ?>
+                      &middot; <?= time_local($upd['ts'] ?? null, 'datetime-tz') ?>
                     </div>
                     <div><?= e((string)($upd['message'] ?? '')) ?></div>
                   </div>
@@ -416,15 +416,61 @@ render_public_start('System Status', $ctx, '/status');
 (function () {
   var daysData = <?= json_encode($days90, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES) ?>;
   var incidentsData = <?= json_encode($incidents, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES) ?>;
-  var todayStr = <?= json_encode($lastDate, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) ?>;
+
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+  function localDayKey(dObj) {
+    return dObj.getFullYear() + '-' + pad2(dObj.getMonth() + 1) + '-' + pad2(dObj.getDate());
+  }
+
+  var fmtMonthYear = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' });
+  var fmtFullDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  var localNow = new Date();
+  var todayStr = localDayKey(localNow);
+  var totalBars = (daysData || []).length || 90;
 
   var statusMap = {};
-  (daysData || []).forEach(function (d) { if (d && d.date) statusMap[d.date] = d.status || 'no_data'; });
+  var dateLabelMap = {};
+  var firstTrackedLocalDate = null;
+  (daysData || []).forEach(function (d, idx) {
+    var daysAgo = (daysData.length - 1) - idx;
+    var dLocal = new Date(localNow.getFullYear(), localNow.getMonth(), localNow.getDate() - daysAgo);
+    var key = localDayKey(dLocal);
+    var st = (d && d.status) ? d.status : 'no_data';
+    statusMap[key] = st;
+    dateLabelMap[key] = fmtFullDate.format(dLocal);
+    if (st !== 'no_data' && !firstTrackedLocalDate) firstTrackedLocalDate = dLocal;
+  });
+
+  var firstRangeDate = new Date(localNow.getFullYear(), localNow.getMonth(), localNow.getDate() - (totalBars - 1));
+  var periodEl = document.getElementById('status-period-label');
+  if (periodEl) {
+    periodEl.textContent = fmtMonthYear.format(firstRangeDate) + ' - ' + fmtMonthYear.format(localNow);
+  }
+  if (firstTrackedLocalDate) {
+    document.querySelectorAll('.js-since-date').forEach(function (el) {
+      el.textContent = fmtFullDate.format(firstTrackedLocalDate);
+    });
+  }
+
+  document.querySelectorAll('.comp-row').forEach(function (row) {
+    var bars = row.querySelectorAll('.ubar');
+    bars.forEach(function (btn, idx) {
+      var daysAgo = (bars.length - 1) - idx;
+      var dLocal = new Date(localNow.getFullYear(), localNow.getMonth(), localNow.getDate() - daysAgo);
+      var key = localDayKey(dLocal);
+      var niceDate = fmtFullDate.format(dLocal) + (daysAgo === 0 ? ' (Today)' : '');
+      btn.setAttribute('data-date', key);
+      btn.setAttribute('data-date-label', niceDate);
+      btn.setAttribute('aria-label', niceDate + ': ' + (btn.getAttribute('data-label') || ''));
+    });
+  });
 
   var incByDay = {};
   (incidentsData || []).forEach(function (inc) {
     if (!inc || !inc.createdAt) return;
-    var dt = String(inc.createdAt).slice(0, 10);
+    var dObj = new Date(inc.createdAt);
+    if (Number.isNaN(dObj.getTime())) return;
+    var dt = localDayKey(dObj);
     if (!incByDay[dt]) incByDay[dt] = [];
     incByDay[dt].push(inc);
   });
@@ -443,6 +489,7 @@ render_public_start('System Status', $ctx, '/status');
   function showBarTip(btn) {
     if (!pop) return;
     var dt = btn.getAttribute('data-date') || '';
+    var dtLabel = btn.getAttribute('data-date-label') || dt;
     var comp = btn.getAttribute('data-comp') || '';
     var lbl = btn.getAttribute('data-label') || '';
     var st = btn.getAttribute('data-status') || 'no_data';
@@ -450,7 +497,7 @@ render_public_start('System Status', $ctx, '/status');
     pop.textContent = '';
     var head = document.createElement('div');
     head.style.fontWeight = '600';
-    head.textContent = dt + ' — ' + lbl;
+    head.textContent = dtLabel + ' — ' + lbl;
     pop.appendChild(head);
     var sub = document.createElement('div');
     sub.style.color = 'var(--text-dim)';
@@ -481,18 +528,14 @@ render_public_start('System Status', $ctx, '/status');
     if (!e.target.closest || !e.target.closest('.ubar')) hideBarTip();
   });
 
-  // Incident Calendar renderer
-  var nowParts = todayStr.split('-').map(Number);
-  var curYear = nowParts[0] || new Date().getUTCFullYear();
-  var curMonth = (nowParts[1] || (new Date().getUTCMonth() + 1)) - 1; // 0-indexed
-  var minDate = new Date(Date.UTC(curYear, curMonth - 3, 1));
-  var maxDate = new Date(Date.UTC(curYear, curMonth, 1));
+  // Incident Calendar renderer (visitor local clock & timezone)
+  var curYear = localNow.getFullYear();
+  var curMonth = localNow.getMonth();
+  var minDate = new Date(curYear, curMonth - 3, 1);
+  var maxDate = new Date(curYear, curMonth, 1);
   var viewYear = curYear;
   var viewMonth = curMonth;
   var selectedDate = todayStr;
-  var monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-  function pad2(n) { return n < 10 ? '0' + n : String(n); }
 
   function renderCalendar() {
     var grid = document.getElementById('cal-grid');
@@ -501,15 +544,15 @@ render_public_start('System Status', $ctx, '/status');
     var nextBtn = document.getElementById('cal-next');
     if (!grid || !labelEl) return;
 
-    labelEl.textContent = monthNames[viewMonth] + ' ' + viewYear;
-    var curMonthObj = new Date(Date.UTC(viewYear, viewMonth, 1));
+    var curMonthObj = new Date(viewYear, viewMonth, 1);
+    labelEl.textContent = fmtMonthYear.format(curMonthObj);
     if (prevBtn) prevBtn.disabled = curMonthObj <= minDate;
     if (nextBtn) nextBtn.disabled = curMonthObj >= maxDate;
 
     grid.textContent = '';
-    var firstDow = new Date(Date.UTC(viewYear, viewMonth, 1)).getUTCDay(); // 0=Sun..6=Sat
+    var firstDow = curMonthObj.getDay(); // 0=Sun..6=Sat
     var leadingEmpty = (firstDow + 6) % 7; // Convert to Mon=0..Sun=6
-    var totalDays = new Date(Date.UTC(viewYear, viewMonth + 1, 0)).getUTCDate();
+    var totalDays = new Date(viewYear, viewMonth + 1, 0).getDate();
 
     for (var e = 0; e < leadingEmpty; e++) {
       var emptyCell = document.createElement('div');
@@ -556,12 +599,13 @@ render_public_start('System Status', $ctx, '/status');
   function updateCalDetail(ds, st) {
     var box = document.getElementById('cal-detail');
     if (!box) return;
+    var parts = ds.split('-').map(Number);
+    var prettyDate = dateLabelMap[ds] || (parts.length === 3 ? fmtFullDate.format(new Date(parts[0], parts[1] - 1, parts[2])) : ds);
     var dayIncs = incByDay[ds] || [];
     box.textContent = '';
     var left = document.createElement('span');
     var strong = document.createElement('strong');
-    strong.className = 'mono';
-    strong.textContent = ds;
+    strong.textContent = prettyDate;
     left.appendChild(strong);
     left.appendChild(document.createTextNode(' — ' + (labelNames[st] || st)));
     box.appendChild(left);
@@ -577,10 +621,10 @@ render_public_start('System Status', $ctx, '/status');
   }
 
   window.stepCalMonth = function (delta) {
-    var d = new Date(Date.UTC(viewYear, viewMonth + delta, 1));
+    var d = new Date(viewYear, viewMonth + delta, 1);
     if (d < minDate || d > maxDate) return;
-    viewYear = d.getUTCFullYear();
-    viewMonth = d.getUTCMonth();
+    viewYear = d.getFullYear();
+    viewMonth = d.getMonth();
     renderCalendar();
   };
 

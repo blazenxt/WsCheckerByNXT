@@ -54,7 +54,7 @@ if (!empty($queuedJobs) || !empty($checkpointJobs)): ?>
           <?php foreach ($queuedJobs as $qj): ?>
             <tr>
               <td><span class="badge badge-warning">Queued</span></td>
-              <td class="small"><?= e(fmt_iso_short($qj['queuedAt'] ?? null)) ?></td>
+              <td class="small"><?= time_local($qj['queuedAt'] ?? null, 'short-tz') ?></td>
               <td class="num-col mono"><?= count($qj['numbers'] ?? []) ?> numbers</td>
               <td class="num-col"><span class="small muted">Waiting</span></td>
             </tr>
@@ -62,7 +62,7 @@ if (!empty($queuedJobs) || !empty($checkpointJobs)): ?>
           <?php foreach ($checkpointJobs as $cj): ?>
             <tr>
               <td><span class="badge"><?= e((string)($cj['status'] ?? 'Paused')) ?></span></td>
-              <td class="small"><?= e(fmt_iso_short($cj['updatedAt'] ?? null)) ?></td>
+              <td class="small"><?= time_local($cj['updatedAt'] ?? null, 'short-tz') ?></td>
               <td class="num-col mono"><?= count($cj['remaining'] ?? []) ?> / <?= (int)($cj['total'] ?? 0) ?></td>
               <td class="num-col">
                 <form method="POST" action="/history" style="margin: 0;">

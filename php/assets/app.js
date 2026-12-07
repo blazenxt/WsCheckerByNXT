@@ -195,6 +195,50 @@
     } catch (e) {}
   }
 
+  window.formatLocalTime = function (isoOrMs, fmt) {
+    if (isoOrMs === null || isoOrMs === undefined || isoOrMs === '') return '—';
+    const d = (typeof isoOrMs === 'number' || /^\d+$/.test(String(isoOrMs)))
+      ? new Date(Number(isoOrMs))
+      : new Date(String(isoOrMs));
+    if (Number.isNaN(d.getTime())) return String(isoOrMs);
+    try {
+      if (fmt === 'date') {
+        return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(d);
+      }
+      if (fmt === 'month') {
+        return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' }).format(d);
+      }
+      if (fmt === 'short') {
+        return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
+      }
+      if (fmt === 'short-tz') {
+        return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(d);
+      }
+      if (fmt === 'datetime-tz') {
+        return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(d);
+      }
+      return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
+    } catch (_) {
+      return d.toLocaleString();
+    }
+  };
+
+  window.hydrateLocalTimes = function (root) {
+    const scope = root || document;
+    scope.querySelectorAll('time.local-dt[datetime]').forEach(function (el) {
+      const dt = el.getAttribute('datetime');
+      const fmt = el.getAttribute('data-fmt') || 'datetime';
+      if (!dt) return;
+      const formatted = window.formatLocalTime(dt, fmt);
+      if (formatted) {
+        el.textContent = formatted;
+        el.title = window.formatLocalTime(dt, 'datetime-tz');
+      }
+    });
+  };
+
+  window.hydrateLocalTimes();
+
   if (document.body.classList.contains('app-body')) {
     setInterval(refreshHeaderLiveState, 15000);
   }

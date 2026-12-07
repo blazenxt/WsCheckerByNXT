@@ -44,7 +44,7 @@ $allNums = array_values(array_filter($allNums, static fn($x) => $x !== ''));
   <div class="card-header">
     <div>
       <h2 class="card-title">Shared Scan Snapshot</h2>
-      <p class="card-subtitle">Created <?= e(fmt_iso_short($share['createdAt'] ?? null)) ?> &middot; ID: <span class="mono"><?= e($share['id'] ?? $sid) ?></span></p>
+      <p class="card-subtitle">Created <?= time_local($share['createdAt'] ?? null, 'datetime-tz') ?> &middot; ID: <span class="mono"><?= e($share['id'] ?? $sid) ?></span></p>
     </div>
     <button type="button" class="btn btn-primary btn-sm" onclick="copyText(<?= e(json_encode(implode("\n", $allNums))) ?>, 'Copied all shared numbers')">
       Copy All Numbers

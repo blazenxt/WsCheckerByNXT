@@ -466,7 +466,7 @@ render_app_start('Admin Console', '/admin', $ctx);
           <?php foreach ($iu['notes'] as $note): ?>
             <div class="small" style="padding: 8px 10px; background: var(--surface-2); border-radius: var(--radius-sm);">
               <?= e($note['text'] ?? '') ?>
-              <div class="muted" style="font-size: 11px; margin-top: 2px;">By #<?= e((string)($note['admin'] ?? '')) ?> &middot; <?= e(fmt_iso_short($note['ts'] ?? null)) ?></div>
+              <div class="muted" style="font-size: 11px; margin-top: 2px;">By #<?= e((string)($note['admin'] ?? '')) ?> &middot; <?= time_local($note['ts'] ?? null, 'short-tz') ?></div>
             </div>
           <?php endforeach; ?>
         </div>

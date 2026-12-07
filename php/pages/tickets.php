@@ -100,7 +100,7 @@ if ($ticketId !== '') {
             <span class="badge"><?= e($ticket['category'] ?? 'General') ?></span>
           </div>
           <h2 class="card-title" style="font-size: 17px;"><?= e($ticket['subject'] ?? '') ?></h2>
-          <p class="card-subtitle">Created <?= e(fmt_iso_short($ticket['createdAt'] ?? null)) ?> &middot; Updated <?= e(fmt_iso_short($ticket['updatedAt'] ?? null)) ?></p>
+          <p class="card-subtitle">Created <?= time_local($ticket['createdAt'] ?? null, 'datetime-tz') ?> &middot; Updated <?= time_local($ticket['updatedAt'] ?? null, 'datetime-tz') ?></p>
         </div>
 
         <form method="POST" action="/tickets" style="margin: 0;">
@@ -122,7 +122,7 @@ if ($ticketId !== '') {
             <div style="white-space: pre-wrap;"><?= e($m['text'] ?? '') ?></div>
             <div class="chat-meta">
               <strong><?= e($m['authorName'] ?? ($isUser ? 'You' : 'Support Staff')) ?></strong>
-              &middot; <?= e(fmt_iso_short($m['ts'] ?? null)) ?>
+              &middot; <?= time_local($m['ts'] ?? null, 'short-tz') ?>
             </div>
           </div>
         <?php endforeach; ?>
@@ -187,7 +187,7 @@ render_app_start('Support Tickets', '/tickets', $ctx);
                   <span class="badge <?= $prClass ?>" style="margin-left: 2px;"><?= e($prText) ?></span>
                 </td>
                 <td><span class="badge <?= $stClass ?>"><?= e($stText) ?></span></td>
-                <td class="small muted"><?= e(fmt_iso_short($t['updatedAt'] ?? null)) ?></td>
+                <td class="small muted"><?= time_local($t['updatedAt'] ?? null, 'short-tz') ?></td>
                 <td class="num-col">
                   <a href="/tickets?id=<?= e(rawurlencode((string)$t['id'])) ?>" class="btn btn-secondary btn-sm">Open</a>
                 </td>

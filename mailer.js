@@ -71,9 +71,9 @@ async function postJson(url, headers, body, timeoutMs = 12000) {
             signal: controller.signal,
         });
         const text = await res.text().catch(() => "");
-        if (!res.ok) {
-            let parsed = null;
-            try { parsed = JSON.parse(text); } catch (_) {}
+        let parsed = null;
+        try { parsed = JSON.parse(text); } catch (_) {}
+        if (!res.ok || (parsed && parsed.ok === false)) {
             const msg = parsed?.error || parsed?.message || text.slice(0, 180) || res.statusText;
             const e = new Error(parsed?.error ? msg : `Email API ${res.status}: ${msg}`);
             if (parsed?.code) e.code = parsed.code;

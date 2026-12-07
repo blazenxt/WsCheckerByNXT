@@ -114,6 +114,9 @@ function app_context(): array
     if ($ctx !== null) {
         return $ctx;
     }
+    if (!is_post()) {
+        pop_flash();
+    }
 
     $wlRes = api_request('GET', '/api/whitelabel', null, false, 3);
     $brand = $wlRes['data']['whiteLabel'] ?? [];

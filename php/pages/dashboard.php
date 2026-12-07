@@ -122,7 +122,7 @@ render_app_start('Dashboard', '/dashboard', $ctx);
     <div class="card-header">
       <div>
         <h2 class="card-title">Quick Actions</h2>
-        <p class="card-subtitle">Common workflows &amp; shortcuts</p>
+        <p class="card-subtitle">Core workflows &amp; account tools</p>
       </div>
     </div>
 
@@ -131,10 +131,10 @@ render_app_start('Dashboard', '/dashboard', $ctx);
       <a href="/sessions" class="btn btn-secondary">Connect or Manage WhatsApp Nodes</a>
       <div class="grid-2" style="gap: 10px;">
         <a href="/lists" class="btn btn-ghost">Saved Target Lists</a>
-        <a href="/templates" class="btn btn-ghost">Scan Templates</a>
+        <a href="/history" class="btn btn-ghost">Scan History</a>
       </div>
       <div class="grid-2" style="gap: 10px;">
-        <a href="/profile" class="btn btn-ghost">API Keys &amp; Webhooks</a>
+        <a href="/profile" class="btn btn-ghost">Account &amp; API</a>
         <a href="/docs" class="btn btn-ghost">REST API Docs</a>
       </div>
       <?php if (!empty($auth['isAdmin'])): ?>

@@ -20,9 +20,6 @@ if ($listId !== '') {
     }
 }
 
-$tplRes = api_request('GET', '/api/templates', null, false, 3);
-$templates = $tplRes['data']['templates'] ?? [];
-
 $progRes = api_request('GET', '/api/progress/' . rawurlencode($uid), null, false, 3);
 $initialProgress = $progRes['data']['progress'] ?? null;
 $initialResults = $progRes['data']['results'] ?? ['reg' => [], 'unreg' => [], 'failed' => []];
@@ -54,7 +51,6 @@ render_app_start('Number Checker', '/checker', $ctx);
   <?php endif; ?>
 
   <div class="grid-2" style="align-items: start;">
-    <!-- Left Column: Input & Controls -->
     <div class="card">
       <div class="card-header">
         <div>
@@ -82,34 +78,17 @@ render_app_start('Number Checker', '/checker', $ctx);
         <button type="button" class="btn btn-ghost btn-sm" onclick="checkerClearAll()">Clear</button>
       </div>
 
-      <?php if (!empty($savedLists) || !empty($templates)): ?>
-        <div class="form-row" style="margin-bottom: 14px;">
-          <?php if (!empty($savedLists)): ?>
-            <div class="form-group" style="margin-bottom: 0;">
-              <label class="form-label" for="quick-list-select">Load Saved List</label>
-              <select id="quick-list-select" class="select" onchange="if(this.value) location.href='/checker?list='+encodeURIComponent(this.value)">
-                <option value="">Choose a saved list...</option>
-                <?php foreach ($savedLists as $l): ?>
-                  <option value="<?= e($l['id']) ?>" <?= ($listId === ($l['id'] ?? '')) ? 'selected' : '' ?>>
-                    <?= e($l['name']) ?> (<?= count($l['numbers'] ?? []) ?>)
-                  </option>
-                <?php endforeach; ?>
-              </select>
-            </div>
-          <?php endif; ?>
-          <?php if (!empty($templates)): ?>
-            <div class="form-group" style="margin-bottom: 0;">
-              <label class="form-label" for="quick-tpl-select">Preset Template</label>
-              <select id="quick-tpl-select" class="select" onchange="checkerApplyTemplate(this)">
-                <option value="">Default preset</option>
-                <?php foreach ($templates as $t): ?>
-                  <option value="<?= e($t['speed'] ?? 'balanced') ?>" data-deep="<?= !empty($t['deepScan']) ? '1' : '0' ?>">
-                    <?= e($t['name']) ?> (<?= e($t['speed'] ?? 'balanced') ?>)
-                  </option>
-                <?php endforeach; ?>
-              </select>
-            </div>
-          <?php endif; ?>
+      <?php if (!empty($savedLists)): ?>
+        <div class="form-group" style="margin-bottom: 14px;">
+          <label class="form-label" for="quick-list-select">Load Saved List</label>
+          <select id="quick-list-select" class="select" onchange="if(this.value) location.href='/checker?list='+encodeURIComponent(this.value)">
+            <option value="">Choose a saved list...</option>
+            <?php foreach ($savedLists as $l): ?>
+              <option value="<?= e($l['id']) ?>" <?= ($listId === ($l['id'] ?? '')) ? 'selected' : '' ?>>
+                <?= e($l['name']) ?> (<?= count($l['numbers'] ?? []) ?>)
+              </option>
+            <?php endforeach; ?>
+          </select>
         </div>
       <?php endif; ?>
 
@@ -121,13 +100,12 @@ render_app_start('Number Checker', '/checker', $ctx);
       <details style="margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px;">
         <summary class="small muted" style="cursor: pointer; font-weight: 500;">Save current numbers as a reusable list</summary>
         <div class="inline-form" style="margin-top: 10px;">
-          <input type="text" id="save-list-name" class="input" placeholder="List name (e.g. India Batch)" style="flex: 1;">
+          <input type="text" id="save-list-name" class="input" placeholder="List name (e.g. Batch 1)" style="flex: 1;">
           <button type="button" class="btn btn-secondary btn-sm" onclick="checkerSaveList()">Save List</button>
         </div>
       </details>
     </div>
 
-    <!-- Right Column: Live Progress & Results -->
     <div style="display: grid; gap: 16px;">
       <div class="card">
         <div class="card-header">

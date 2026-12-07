@@ -23,17 +23,13 @@ if (is_post()) {
     if ($action === 'redeem_voucher') {
         $code = trim((string)($_POST['code'] ?? ''));
         $r = api_request('POST', '/api/user/redeem-voucher', ['code' => $code], false, 6);
-        if ($r['ok']) {
-            set_flash('Voucher activated: ' . ($r['data']['type'] ?? 'PRO') . ' (' . ($r['data']['days'] ?? 30) . ' days)!', 'success');
-        } else {
-            set_flash((string)($r['error'] ?: 'Invalid or expired voucher code.'), 'error');
-        }
+        set_flash($r['ok'] ? ('Voucher activated: ' . ($r['data']['type'] ?? 'PRO') . ' (' . ($r['data']['days'] ?? 30) . ' days)!') : (string)($r['error'] ?: 'Invalid or expired voucher code.'), $r['ok'] ? 'success' : 'error');
         redirect('/profile');
     }
 
     if ($action === 'reset_engine') {
         $r = api_request('POST', '/api/reset', ['uid' => (int)$uid], false, 6);
-        set_flash($r['ok'] ? 'User checker engine state reset cleanly.' : 'Reset failed.', $r['ok'] ? 'success' : 'error');
+        set_flash($r['ok'] ? 'Checker lock reset cleanly.' : 'Reset failed.', $r['ok'] ? 'success' : 'error');
         redirect('/profile');
     }
 
@@ -65,25 +61,49 @@ if (is_post()) {
         $webhook = trim((string)($_POST['webhook'] ?? ''));
         $r = api_request('POST', '/api/user/set-webhook', ['webhook' => $webhook], false, 6);
         set_flash($r['ok'] ? 'Webhook URL saved.' : (string)($r['error'] ?: 'Invalid webhook URL.'), $r['ok'] ? 'success' : 'error');
-        redirect('/profile');
+        redirect('/profile#webhooks');
     }
 
     if ($action === 'test_webhook') {
         $r = api_request('POST', '/api/webhook/test', [], false, 10);
-        set_flash($r['ok'] ? 'Webhook test succeeded!' : (string)($r['error'] ?: 'Webhook test failed (check logs).'), $r['ok'] ? 'success' : 'error');
-        redirect('/webhooks');
+        set_flash($r['ok'] ? 'Webhook test delivered!' : (string)($r['error'] ?: 'Webhook test failed.'), $r['ok'] ? 'success' : 'error');
+        redirect('/profile#webhooks');
+    }
+
+    if ($action === 'change_password') {
+        $cur = (string)($_POST['currentPassword'] ?? '');
+        $new = (string)($_POST['newPassword'] ?? '');
+        if (strlen($new) < 6) {
+            set_flash('New password must be at least 6 characters.', 'error');
+            redirect('/profile#security');
+        }
+        $r = api_request('POST', '/api/user/change-password', ['currentPassword' => $cur, 'newPassword' => $new], false, 8);
+        set_flash($r['ok'] ? 'Password changed successfully.' : (string)($r['error'] ?: 'Incorrect current password.'), $r['ok'] ? 'success' : 'error');
+        redirect('/profile#security');
+    }
+
+    if ($action === 'logout_all') {
+        api_request('POST', '/api/security/logout-all', [], true, 6);
+        clear_auth_cookies();
+        set_flash('All active device sessions have been revoked.', 'success');
+        redirect('/login');
     }
 }
 
 $usageRes = api_request('GET', '/api/user/api-usage', null, false, 4);
+$whLogsRes = api_request('GET', '/api/webhook/logs', null, false, 4);
+$sessRes = api_request('GET', '/api/security/sessions', null, false, 4);
+
 $usage = $usageRes['data']['usage'] ?? [];
+$whLogs = $whLogsRes['data']['logs'] ?? [];
+$devices = $sessRes['data']['sessions'] ?? [];
 $apiKey = (string)($user['apiKey'] ?? '');
 $webhookUrl = (string)($user['webhookUrl'] ?? '');
 
-render_app_start('API & Webhooks', $activeRoute ?? '/profile', $ctx);
+render_app_start('Account & API', $activeRoute ?? '/profile', $ctx);
 ?>
 <div class="grid-2" style="align-items: start;">
-  <!-- Account & Plan -->
+  <!-- Account & Tier -->
   <div class="card">
     <div class="card-header">
       <div>
@@ -110,14 +130,13 @@ render_app_start('API & Webhooks', $activeRoute ?? '/profile', $ctx);
       <form method="POST" action="/profile" style="margin: 0;">
         <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
         <input type="hidden" name="action" value="request_upgrade">
-        <button type="submit" class="btn btn-amber btn-sm">Request Upgrade</button>
+        <button type="submit" class="btn btn-amber btn-sm">Request Tier Upgrade</button>
       </form>
       <form method="POST" action="/profile" style="margin: 0;">
         <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
         <input type="hidden" name="action" value="reset_engine">
-        <button type="submit" class="btn btn-ghost btn-sm">Reset Engine Lock</button>
+        <button type="submit" class="btn btn-ghost btn-sm">Reset Checker Lock</button>
       </form>
-      <a href="/plans" class="btn btn-ghost btn-sm">Compare Plans</a>
     </div>
 
     <div style="border-top: 1px solid var(--border); padding-top: 16px;">
@@ -131,12 +150,12 @@ render_app_start('API & Webhooks', $activeRoute ?? '/profile', $ctx);
     </div>
   </div>
 
-  <!-- REST API Key & Usage -->
+  <!-- REST API Keys -->
   <div class="card">
     <div class="card-header">
       <div>
         <h2 class="card-title">REST API Keys</h2>
-        <p class="card-subtitle">Authenticate external integrations via `/api/v1/check` &amp; batch endpoints</p>
+        <p class="card-subtitle">Authenticate `/api/v1/check` and `/api/v1/batch-check`</p>
       </div>
       <a href="/docs" class="btn btn-ghost btn-sm">API Docs</a>
     </div>
@@ -167,7 +186,7 @@ render_app_start('API & Webhooks', $activeRoute ?? '/profile', $ctx);
     </div>
 
     <div style="padding: 12px; border-radius: var(--radius-md); background: var(--surface-2); border: 1px solid var(--border); margin-bottom: 16px;">
-      <div class="small muted" style="margin-bottom: 6px;">Create Secondary Key (Optional Expiry)</div>
+      <div class="small muted" style="margin-bottom: 6px;">Create Secondary Key</div>
       <form method="POST" action="/profile" class="inline-form">
         <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
         <input type="hidden" name="action" value="secondary_api">
@@ -200,34 +219,128 @@ render_app_start('API & Webhooks', $activeRoute ?? '/profile', $ctx);
         <div class="stat-value mono" style="font-size: 18px; color: var(--danger);"><?= (int)($usage['fail'] ?? 0) ?></div>
       </div>
     </div>
-    <div class="small muted" style="margin-top: 8px;">Last API request: <?= e((string)($usage['lastRequest'] ?? 'Never')) ?></div>
   </div>
 </div>
 
-<!-- Webhook Configuration -->
-<div class="card">
+<!-- Webhooks & Delivery Logs -->
+<div class="card" id="webhooks">
   <div class="card-header">
     <div>
       <h2 class="card-title">Webhook Delivery</h2>
-      <p class="card-subtitle">Receive JSON results on your server automatically when a scan finishes.</p>
+      <p class="card-subtitle">Receive scan JSON callbacks and inspect recent delivery logs.</p>
     </div>
-    <a href="/webhooks" class="btn btn-ghost btn-sm">View Delivery Logs</a>
+    <?php if ($webhookUrl !== ''): ?>
+      <form method="POST" action="/profile" style="margin: 0;">
+        <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+        <input type="hidden" name="action" value="test_webhook">
+        <button type="submit" class="btn btn-secondary btn-sm">Send Test Event</button>
+      </form>
+    <?php endif; ?>
   </div>
 
-  <form method="POST" action="/profile" class="inline-form" style="margin-bottom: 10px;">
+  <form method="POST" action="/profile" class="inline-form" style="margin-bottom: 16px;">
     <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
     <input type="hidden" name="action" value="save_webhook">
     <input type="url" name="webhook" class="input mono" value="<?= e($webhookUrl) ?>" placeholder="https://your-server.com/webhooks/wschecker" style="flex: 1; min-width: 240px;" required>
     <button type="submit" class="btn btn-primary btn-sm">Save Webhook URL</button>
   </form>
 
-  <?php if ($webhookUrl !== ''): ?>
-    <form method="POST" action="/profile" style="margin: 0;">
-      <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
-      <input type="hidden" name="action" value="test_webhook">
-      <button type="submit" class="btn btn-secondary btn-sm">Send Test Event</button>
-    </form>
+  <?php if (!empty($whLogs)): ?>
+    <div class="table-wrap" style="max-height: 220px; overflow-y: auto;">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Status</th>
+            <th>Type</th>
+            <th>Timestamp</th>
+            <th class="num-col">HTTP</th>
+            <th>Note</th>
+          </tr>
+        </thead>
+        <tbody>
+          <?php foreach (array_slice($whLogs, 0, 12) as $log):
+            $ok = !empty($log['ok']);
+          ?>
+            <tr>
+              <td><span class="badge <?= $ok ? 'badge-success' : 'badge-danger' ?>"><?= $ok ? 'Delivered' : 'Failed' ?></span></td>
+              <td class="mono small"><?= e($log['type'] ?? 'webhook') ?></td>
+              <td class="small"><?= e(fmt_iso_short($log['ts'] ?? null)) ?></td>
+              <td class="num-col mono"><?= e((string)($log['status'] ?? '—')) ?></td>
+              <td class="small muted"><?= e($log['error'] ?? '—') ?></td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
   <?php endif; ?>
+</div>
+
+<!-- Password & Active Sessions -->
+<div class="grid-2" id="security" style="margin-top: 16px; align-items: start;">
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Change Password</h2>
+        <p class="card-subtitle">Update your account sign-in password.</p>
+      </div>
+    </div>
+    <form method="POST" action="/profile">
+      <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+      <input type="hidden" name="action" value="change_password">
+      <div class="form-group">
+        <label class="form-label" for="cur-pass">Current Password</label>
+        <input class="input" id="cur-pass" name="currentPassword" type="password" autocomplete="current-password" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="new-pass">New Password (min 6 characters)</label>
+        <input class="input" id="new-pass" name="newPassword" type="password" autocomplete="new-password" required>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">Update Password</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-header">
+      <div>
+        <h2 class="card-title">Active Sessions (<?= count($devices) ?>)</h2>
+        <p class="card-subtitle">Browsers holding active session cookies</p>
+      </div>
+      <form method="POST" action="/profile" style="margin: 0;" onsubmit="return confirm('Sign out of every browser and device immediately?');">
+        <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+        <input type="hidden" name="action" value="logout_all">
+        <button type="submit" class="btn btn-danger btn-sm">Log Out All</button>
+      </form>
+    </div>
+
+    <?php if (empty($devices)): ?>
+      <div class="empty-state">No active device sessions recorded.</div>
+    <?php else: ?>
+      <div class="table-wrap" style="max-height: 240px; overflow-y: auto;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Session</th>
+              <th>IP</th>
+              <th>Last Login</th>
+            </tr>
+          </thead>
+          <tbody>
+            <?php foreach ($devices as $dev): ?>
+              <tr>
+                <td>
+                  <span class="badge <?= !empty($dev['current']) ? 'badge-success' : '' ?>">
+                    <?= !empty($dev['current']) ? 'Current' : 'Other' ?>
+                  </span>
+                </td>
+                <td class="mono small"><?= e($dev['ip'] ?? '—') ?></td>
+                <td class="small"><?= e(fmt_iso_short($dev['lastLogin'] ?? null)) ?></td>
+              </tr>
+            <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+    <?php endif; ?>
+  </div>
 </div>
 <?php
 render_app_end($ctx);

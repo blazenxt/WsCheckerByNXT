@@ -101,7 +101,6 @@ function render_public_start(string $title, array $ctx, string $activePath = '/'
       </a>
       <nav class="pub-nav" aria-label="Primary">
         <a href="/status" class="pub-nav-link <?= $activePath === '/status' ? 'active' : '' ?>">Status</a>
-        <a href="/changelog" class="pub-nav-link <?= $activePath === '/changelog' ? 'active' : '' ?>">Changelog</a>
         <button type="button" class="icon-btn" onclick="toggleTheme()" title="Toggle color theme" aria-label="Toggle theme"><?= icon('sun') ?></button>
         <?php if ($auth): ?>
           <a href="/dashboard" class="btn btn-primary btn-sm">Open Workspace</a>
@@ -129,7 +128,6 @@ function render_public_end(array $ctx): void
       <span><?= e($brand['footer']) ?></span>
       <div class="footer-links">
         <a href="/status">Status</a>
-        <a href="/changelog">Changelog</a>
         <span class="footer-meta">
           <span class="status-dot <?= $maint ? 'warn' : 'online' ?>"></span>
           <?= $maint ? 'Maintenance' : 'All systems operational' ?>
@@ -191,40 +189,21 @@ function render_app_start(string $title, string $activePath, array $ctx): void
             ['/dashboard', 'Dashboard', 'dashboard'],
             ['/checker',   'Number Checker', 'search'],
             ['/sessions',  'WhatsApp Nodes', 'wifi'],
-            ['/history',   'Scan History', 'history'],
-            ['/jobs',      'Jobs & Queue', 'jobs'],
-        ],
-        'Library & API' => [
             ['/lists',     'Saved Lists', 'list'],
-            ['/templates', 'Scan Templates', 'layers'],
-            ['/files',     'Files & Share', 'folder'],
-            ['/profile',   'API & Webhooks', 'key'],
-            ['/webhooks',  'Webhook Logs', 'webhook'],
-            ['/docs',      'API Docs', 'code'],
+            ['/history',   'Scan History', 'history'],
         ],
-        'Account' => [
-            ['/settings',  'Settings', 'settings'],
-            ['/plans',     'Plans & Tier', 'credit'],
-            ['/help',      'Help & Support', 'help'],
-            ['/status',    'System Status', 'activity'],
-            ['/system',    'System Info', 'info'],
-            ['/changelog', 'Changelog', 'file'],
+        'Account & API' => [
+            ['/profile',   'Account & API', 'key'],
+            ['/docs',      'API Docs', 'code'],
         ],
     ];
 
     if ($isAdmin) {
         $navGroups['Administration'] = [
             ['/admin',    'Admin Console', 'shield'],
-            ['/support',  'Support Inbox', 'chat'],
             ['/vouchers', 'Vouchers', 'ticket'],
             ['/proxies',  'Proxy Pool', 'globe'],
             ['/audit',    'Audit Logs', 'file'],
-        ];
-    }
-    if ($isOwner) {
-        $navGroups['Owner'] = [
-            ['/branding', 'White-Label', 'palette'],
-            ['/security', 'Security Center', 'lock'],
         ];
     }
 
@@ -338,8 +317,8 @@ function render_app_end(array $ctx, array $scripts = []): void
     <footer class="workspace-footer">
       <span><?= e($brand['footer']) ?></span>
       <div class="footer-links">
-        <a href="/help">Help &amp; Support</a>
         <a href="/docs">API Docs</a>
+        <a href="/profile">Account &amp; API</a>
         <a href="/status">Status</a>
       </div>
     </footer>

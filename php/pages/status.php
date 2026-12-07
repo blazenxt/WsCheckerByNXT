@@ -65,7 +65,7 @@ if (!$isLoggedIn): ?>
       <div class="stat-card">
         <div class="stat-label">Your Active / Queued Jobs</div>
         <div class="stat-value mono"><?= $myJobs ?></div>
-        <div class="stat-meta"><a href="/jobs" class="link-btn">View your jobs</a></div>
+        <div class="stat-meta"><a href="/history" class="link-btn">View your history &amp; jobs</a></div>
       </div>
       <div class="stat-card">
         <div class="stat-label">Account Mode</div>

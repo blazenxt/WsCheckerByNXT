@@ -85,6 +85,12 @@ if (is_post()) {
         }
         redirect('/admin?inspect=' . rawurlencode($targetUid));
     }
+
+    if ($action === 'backup_now' && $isOwner) {
+        $r = api_request('POST', '/api/admin/backup-encrypted', [], false, 15);
+        set_flash($r['ok'] ? 'Encrypted DB backup saved: ' . (string)($r['data']['file'] ?? '') : 'Backup failed.', $r['ok'] ? 'success' : 'error');
+        redirect('/admin');
+    }
 }
 
 $statsRes = api_request('GET', '/api/admin/stats/' . rawurlencode($adminUid), null, false, 5);
@@ -169,6 +175,14 @@ render_app_start('Admin Console', '/admin', $ctx);
         <input type="hidden" name="action" value="warmup">
         <button type="submit" class="btn btn-secondary btn-sm">Ping / Warmup Nodes</button>
       </form>
+
+      <?php if ($isOwner): ?>
+        <form method="POST" action="/admin" style="margin: 0;">
+          <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="action" value="backup_now">
+          <button type="submit" class="btn btn-amber btn-sm">Encrypted Backup</button>
+        </form>
+      <?php endif; ?>
     </div>
 
     <?php if ($isOwner): ?>

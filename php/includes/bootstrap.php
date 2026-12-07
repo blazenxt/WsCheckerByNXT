@@ -118,21 +118,13 @@ function app_context(): array
         pop_flash();
     }
 
-    $wlRes = api_request('GET', '/api/whitelabel', null, false, 3);
-    $brand = $wlRes['data']['whiteLabel'] ?? [];
-    if (!is_array($brand)) {
-        $brand = [];
-    }
-    $brandDefaults = [
+    $brand = [
         'appName' => 'WS CHECKER',
         'poweredBy' => 'WS CHECKER',
-        'support' => '',
-        'customDomain' => '',
         'footer' => '© ' . date('Y') . ' WS CHECKER. All rights reserved.',
         'primaryColor' => '#16a34a',
         'logoData' => '',
     ];
-    $brand = array_merge($brandDefaults, array_filter($brand, static fn($v) => $v !== null && $v !== ''));
 
     $stRes = api_request('GET', '/api/public-status', null, false, 3);
     $publicStatus = $stRes['ok'] ? ($stRes['data'] ?? []) : ['ok' => false, 'status' => 'operational', 'maintenance' => false];
@@ -179,7 +171,7 @@ function check_maintenance_gate(): void
         return;
     }
     $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-    if (in_array($path, ['/login', '/status', '/changelog'], true)) {
+    if (in_array($path, ['/login', '/status'], true)) {
         return;
     }
     http_response_code(503);

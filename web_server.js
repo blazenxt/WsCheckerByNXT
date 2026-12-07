@@ -24,7 +24,6 @@ const {
 
 const { warmupNodes, deleteSession, startSession, requestPairingCode, listUserSessions, listAllSessions } = require("./whatsapp");
 const { runHumanChecker } = require("./checker");
-const { checkTelegramTarget, batchCheckTelegram } = require("./tg_checker");
 const state = require("./state");
 const proxyManager = require("./proxy_manager");
 
@@ -328,12 +327,6 @@ function startServer() {
                 id: "api",
                 name: "Verification API & Engine",
                 description: "Express REST gateway and /api/v1 worker pipeline",
-                status: maint ? "maintenance" : "operational",
-            },
-            tg: {
-                id: "tg",
-                name: "Telegram Checker Engine",
-                description: maint ? "Paused during scheduled maintenance" : "Live username, channel, bot & invite verification",
                 status: maint ? "maintenance" : "operational",
             },
             db: {
@@ -660,72 +653,6 @@ function startServer() {
         async function worker(){ while(i<safe.length){ const n=safe[i++]; const sock=socks[i%socks.length]; try{ const [r]=await Promise.race([sock.onWhatsApp(n), new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),10000))]); results.push({number:n,exists:!!r?.exists}); if(state.recordNodeResult) state.recordNodeResult(sock,true,0); }catch(e){ results.push({number:n,error:'timeout/failed'}); if(state.recordNodeResult) state.recordNodeResult(sock,false,0); } } }
         await Promise.all(Array.from({length:Math.min(5,safe.length)}, worker));
         res.json({ ok:true, count:results.length, results });
-    });
-
-    // ── Live Telegram Checker API v1 (BLAZE- API Key Auth) ──
-    app.get("/api/v1/tg/check", async (req, res) => {
-        const key = String(req.query.key || req.headers["x-api-key"] || "").trim();
-        const target = String(req.query.username || req.query.target || req.query.q || "").trim();
-        if (!key || !target) return res.status(400).json({ ok: false, error: "API key and username/target are required." });
-        const uid = getUidByApiKey(key);
-        if (!uid) return res.status(401).json({ ok: false, error: "Invalid API Key." });
-        if (!isSub(uid)) return res.status(403).json({ ok: false, error: "PRO/VIP subscription required." });
-        const result = await checkTelegramTarget(target);
-        res.json({ ok: true, ...result });
-    });
-
-    app.post("/api/v1/tg/batch-check", async (req, res) => {
-        const { key, usernames, targets } = req.body || {};
-        const list = Array.isArray(usernames) ? usernames : (Array.isArray(targets) ? targets : null);
-        if (!key || !list) return res.status(400).json({ ok: false, error: "API key and usernames[] are required." });
-        const uid = getUidByApiKey(key);
-        if (!uid) return res.status(401).json({ ok: false, error: "Invalid API Key." });
-        if (!isSub(uid)) return res.status(403).json({ ok: false, error: "PRO/VIP subscription required." });
-        const capped = list.slice(0, 100);
-        const results = await batchCheckTelegram(capped, { concurrency: 4 });
-        res.json({ ok: true, count: results.length, results });
-    });
-
-    // ── Telegram Checker UI Endpoints (Public Single Preview + Auth Batch) ──
-    const tgPreviewLimiter = createRateLimiter(30, 60_000);
-    app.get("/api/tg/preview", tgPreviewLimiter, async (req, res) => {
-        const target = String(req.query.target || req.query.username || "").trim();
-        if (!target) return res.status(400).json({ ok: false, error: "Enter a @username or t.me/ link." });
-        const result = await checkTelegramTarget(target);
-        res.json({ ok: true, result });
-    });
-
-    app.post("/api/tg/batch", requireAuth, async (req, res) => {
-        const uid = req.user.uid;
-        const rawList = Array.isArray(req.body?.targets) ? req.body.targets : [];
-        if (!rawList.length) return res.status(400).json({ ok: false, error: "Targets array is required." });
-        const maxBatch = isAdmin(uid) || isVIP(uid) ? 250 : (isSub(uid) ? 100 : 25);
-        const trimmed = rawList.map(x => String(x || "").trim()).filter(Boolean).slice(0, maxBatch);
-        if (!trimmed.length) return res.status(400).json({ ok: false, error: "No valid targets provided." });
-
-        const results = await batchCheckTelegram(trimmed, { concurrency: 4 });
-        const db = ensureFeatureDB(getDB());
-        if (!db.meta.tgHistory || typeof db.meta.tgHistory !== "object") db.meta.tgHistory = {};
-        if (!Array.isArray(db.meta.tgHistory[String(uid)])) db.meta.tgHistory[String(uid)] = [];
-        const registeredCount = results.filter(r => r.status === "registered" || r.status === "valid_invite").length;
-        const availableCount = results.filter(r => r.status === "available").length;
-        db.meta.tgHistory[String(uid)].unshift({
-            id: `TG-${Date.now().toString(36).toUpperCase()}`,
-            ts: new Date().toISOString(),
-            total: results.length,
-            registered: registeredCount,
-            available: availableCount,
-        });
-        db.meta.tgHistory[String(uid)] = db.meta.tgHistory[String(uid)].slice(0, 30);
-        if (db.users[uid]) db.users[uid].tgCount = (Number(db.users[uid].tgCount) || 0) + results.length;
-        saveDB(db);
-        res.json({ ok: true, limit: maxBatch, count: results.length, registered: registeredCount, available: availableCount, results });
-    });
-
-    app.get("/api/tg/history", requireAuth, (req, res) => {
-        const db = ensureFeatureDB(getDB());
-        const list = db.meta?.tgHistory?.[String(req.user.uid)] || [];
-        res.json({ ok: true, history: list });
     });
 
     // ============================================================

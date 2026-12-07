@@ -1905,7 +1905,7 @@ a {
   .crm-pay-grid { grid-template-columns: 1fr 1fr; }
 }
 
-/* ---------- RichxGuyy Checkers Hub ---------- */
+/* ---------- The Blaze Checkers Hub ---------- */
 .hub-mob-btn { display: none; }
 .hub-mob-drawer {
   display: none;
@@ -2225,47 +2225,6 @@ a {
   overflow: hidden;
 }
 
-/* TG Checker Preview Card */
-.tg-preview-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 14px 16px;
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  flex-wrap: wrap;
-}
-
-.tg-preview-left {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-  flex: 1 1 280px;
-}
-
-.tg-avatar {
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
-  object-fit: cover;
-  border: 1px solid var(--border);
-  flex-shrink: 0;
-  background: var(--surface);
-}
-
-.tg-avatar-fallback {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 15px;
-  color: var(--accent-fg);
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(6, 182, 212, 0.16));
-}
-
 @media (max-width: 1020px) {
   .hub-hero-grid { grid-template-columns: 1fr; }
   .hub-featured-row { grid-template-columns: 1fr; }
@@ -2277,5 +2236,4 @@ a {
   .hub-hero-shell { padding: 18px; }
   .hub-kpi-strip { grid-template-columns: 1fr 1fr; }
   .hub-suite-grid, .hub-pillars { grid-template-columns: 1fr; }
-  .tg-preview-card { padding: 12px; }
 }

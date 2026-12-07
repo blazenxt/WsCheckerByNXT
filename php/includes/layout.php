@@ -77,7 +77,7 @@ function render_head(string $title, array $brand): void
     $accent = sanitize_hex_color($brand['primaryColor'] ?? '#16a34a', '#16a34a');
     $appName = (string)($brand['appName'] ?? 'WS CHECKER');
     $csrf = csrf_token();
-    $ver = '202612082';
+    $ver = '202612083';
     ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
@@ -115,7 +115,7 @@ function brand_logo_src(array $brand): string
     if (str_starts_with($logo, 'data:image/') || str_starts_with($logo, 'https://') || str_starts_with($logo, 'http://') || str_starts_with($logo, '/')) {
         return $logo;
     }
-    return '/assets/logo.png?v=202612082';
+    return '/assets/logo.png?v=202612083';
 }
 
 function render_public_start(string $title, array $ctx, string $activePath = '/'): void
@@ -171,7 +171,7 @@ function render_public_end(array $ctx): void
     </div>
   </footer>
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/php-assets/app.js?v=202612082"></script>
+  <script src="/php-assets/app.js?v=202612083"></script>
 </body>
 </html>
 <?php
@@ -182,15 +182,15 @@ function render_hub_start(string $title, array $ctx, string $activePath = '/'): 
     $brand = $ctx['brand'];
     $wsUrl = ws_checker_origin();
     $pub = $ctx['publicStatus'];
-    render_head($title . ' — RichxGuyy Checkers Hub', array_merge($brand, ['appName' => 'RICHXGUYY HUB']));
+    render_head($title . ' — The Blaze Checkers Hub', array_merge($brand, ['appName' => 'THE BLAZE HUB']));
     ?>
 <body class="public-body hub-body">
   <header class="pub-header">
     <div class="pub-header-inner">
       <a href="/" class="brand-link">
-        <img src="<?= e(brand_logo_src($brand)) ?>" alt="RichxGuyy Checkers Hub" class="brand-logo" width="32" height="32">
+        <img src="<?= e(brand_logo_src($brand)) ?>" alt="The Blaze Checkers Hub" class="brand-logo" width="32" height="32">
         <div style="display: flex; flex-direction: column; line-height: 1.15;">
-          <span class="brand-name">RICHXGUYY</span>
+          <span class="brand-name" style="font-style: italic; letter-spacing: 0.02em;">THE BLAZE</span>
           <span style="font-size: 10.5px; color: var(--accent-fg); font-weight: 600; letter-spacing: 0.06em;">CHECKERS HUB</span>
         </div>
       </a>
@@ -198,7 +198,6 @@ function render_hub_start(string $title, array $ctx, string $activePath = '/'): 
         <a href="/" class="pub-nav-link <?= $activePath === '/' ? 'active' : '' ?>">Overview</a>
         <a href="/tools" class="pub-nav-link <?= $activePath === '/tools' ? 'active' : '' ?>">All Checkers</a>
         <a href="/tools/ws-checker" class="pub-nav-link <?= $activePath === '/tools/ws-checker' ? 'active' : '' ?>">WS Checker</a>
-        <a href="/tg-checker" class="pub-nav-link <?= $activePath === '/tg-checker' ? 'active' : '' ?>">TG Checker</a>
         <a href="/api-hub" class="pub-nav-link <?= $activePath === '/api-hub' ? 'active' : '' ?>">API Hub</a>
         <a href="/status" class="pub-nav-link <?= $activePath === '/status' ? 'active' : '' ?>">Status</a>
         <button type="button" class="icon-btn" onclick="toggleTheme()" title="Toggle color theme" aria-label="Toggle theme"><?= icon('sun') ?></button>
@@ -210,7 +209,6 @@ function render_hub_start(string $title, array $ctx, string $activePath = '/'): 
       <a href="/" class="<?= $activePath === '/' ? 'active' : '' ?>">Overview</a>
       <a href="/tools" class="<?= $activePath === '/tools' ? 'active' : '' ?>">All Checkers</a>
       <a href="/tools/ws-checker" class="<?= $activePath === '/tools/ws-checker' ? 'active' : '' ?>">WS Checker</a>
-      <a href="/tg-checker" class="<?= $activePath === '/tg-checker' ? 'active' : '' ?>">TG Checker</a>
       <a href="/api-hub" class="<?= $activePath === '/api-hub' ? 'active' : '' ?>">API Hub</a>
       <a href="/status" class="<?= $activePath === '/status' ? 'active' : '' ?>">System Status</a>
       <a href="<?= e($wsUrl) ?>" style="color: var(--accent-fg); font-weight: 600;">Launch WS Checker &rarr;</a>
@@ -230,11 +228,10 @@ function render_hub_end(array $ctx): void
   </main>
   <footer class="pub-footer">
     <div class="pub-footer-inner">
-      <span>&copy; <?= e(gmdate('Y')) ?> RichxGuyy Checkers Hub. Verification Infrastructure.</span>
+      <span>&copy; <?= e(gmdate('Y')) ?> The Blaze Checkers Hub. Verification Infrastructure.</span>
       <div class="footer-links">
         <a href="/tools">All Checkers</a>
         <a href="/tools/ws-checker">WS Checker</a>
-        <a href="/tg-checker">TG Checker</a>
         <a href="/api-hub">API Hub</a>
         <a href="<?= e($wsUrl) ?>">Workspace</a>
         <a href="/status">Status</a>
@@ -246,7 +243,7 @@ function render_hub_end(array $ctx): void
     </div>
   </footer>
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/php-assets/app.js?v=202612082"></script>
+  <script src="/php-assets/app.js?v=202612083"></script>
 </body>
 </html>
 <?php
@@ -301,10 +298,9 @@ function render_app_start(string $title, string $activePath, array $ctx): void
 
     $navGroups = [
         'Workspace' => [
-            ['/dashboard',  'Dashboard', 'dashboard'],
-            ['/checker',    'WA Checker', 'search'],
-            ['/tg-checker', 'TG Checker', 'send'],
-            ['/sessions',   'WhatsApp Nodes', 'wifi'],
+            ['/dashboard', 'Dashboard', 'dashboard'],
+            ['/checker',   'Number Checker', 'search'],
+            ['/sessions',  'WhatsApp Nodes', 'wifi'],
             ['/lists',     'Saved Lists', 'list'],
             ['/history',   'Scan History', 'history'],
         ],
@@ -449,9 +445,9 @@ function render_app_end(array $ctx, array $scripts = []): void
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/php-assets/app.js?v=202612082"></script>
+  <script src="/php-assets/app.js?v=202612083"></script>
   <?php foreach ($scripts as $src): ?>
-    <script src="<?= e($src) ?>?v=202612082"></script>
+    <script src="<?= e($src) ?>?v=202612083"></script>
   <?php endforeach; ?>
 </body>
 </html>

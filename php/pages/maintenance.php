@@ -12,7 +12,7 @@ render_public_start('Scheduled Maintenance', $ctx, '/status');
       The engine is currently in lockdown for maintenance or upgrades. Please check back shortly.
     </p>
     <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
-      <a href="/status" class="btn btn-secondary">Check System Status</a>
+      <a href="<?= e(status_origin()) ?>" class="btn btn-secondary">Check System Status</a>
       <a href="/login" class="btn btn-ghost">Admin Sign In</a>
     </div>
   </div>

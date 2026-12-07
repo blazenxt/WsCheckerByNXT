@@ -17,7 +17,7 @@ render_public_start($title, $ctx, '');
       <a href="<?= $ctx['auth'] ? '/dashboard' : '/' ?>" class="btn btn-primary">
         <?= $ctx['auth'] ? 'Back to Dashboard' : 'Back to Home' ?>
       </a>
-      <a href="/status" class="btn btn-ghost">System Status</a>
+      <a href="<?= e(status_origin()) ?>" class="btn btn-ghost">System Status</a>
     </div>
   </div>
 </div>

@@ -30,6 +30,14 @@ if (isset($redirects[$path])) {
     redirect($redirects[$path], 301);
 }
 
+if ($path === '/status') {
+    $qs = !empty($_SERVER['QUERY_STRING']) ? ('?' . $_SERVER['QUERY_STRING']) : '';
+    if (is_status_host()) {
+        redirect('/' . $qs, 301);
+    }
+    redirect(status_origin() . $qs, 301);
+}
+
 if ($path === '/hub') {
     if (is_hub_host()) {
         redirect('/', 301);

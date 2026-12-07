@@ -206,7 +206,7 @@ function check_maintenance_gate(): void
         return;
     }
     $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-    if (in_array($path, ['/login', '/status'], true)) {
+    if (in_array($path, ['/login', '/status'], true) || ($path === '/' && is_status_host())) {
         return;
     }
     http_response_code(503);

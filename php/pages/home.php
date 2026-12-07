@@ -27,7 +27,7 @@ render_public_start('WhatsApp Verification Suite', $ctx, '/');
         <a href="/login" class="btn btn-primary">Sign In to Workspace</a>
         <a href="/signup" class="btn btn-secondary">Create Account</a>
       <?php endif; ?>
-      <a href="/status" class="btn btn-ghost">Service Status</a>
+      <a href="<?= e(status_origin()) ?>" class="btn btn-ghost">Service Status</a>
     </div>
   </div>
 

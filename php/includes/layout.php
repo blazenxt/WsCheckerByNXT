@@ -77,7 +77,7 @@ function render_head(string $title, array $brand): void
     $accent = sanitize_hex_color($brand['primaryColor'] ?? '#16a34a', '#16a34a');
     $appName = (string)($brand['appName'] ?? 'WS CHECKER');
     $csrf = csrf_token();
-    $ver = '202612080';
+    $ver = '202612081';
     ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
@@ -133,6 +133,7 @@ function render_public_start(string $title, array $ctx, string $activePath = '/'
         <span class="brand-name"><?= e($brand['appName']) ?></span>
       </a>
       <nav class="pub-nav" aria-label="Primary">
+        <a href="<?= e(hub_origin()) ?>" class="pub-nav-link">Checkers Hub</a>
         <a href="/status" class="pub-nav-link <?= $activePath === '/status' ? 'active' : '' ?>">Status</a>
         <button type="button" class="icon-btn" onclick="toggleTheme()" title="Toggle color theme" aria-label="Toggle theme"><?= icon('sun') ?></button>
         <?php if ($auth): ?>
@@ -160,10 +161,83 @@ function render_public_end(array $ctx): void
     <div class="pub-footer-inner">
       <span><?= e($brand['footer']) ?></span>
       <div class="footer-links">
+        <a href="<?= e(hub_origin()) ?>">Checkers Hub</a>
         <a href="/status">Status</a>
         <span class="footer-meta">
           <span class="status-dot <?= $maint ? 'warn' : 'online' ?>"></span>
           <?= $maint ? 'Maintenance' : 'All systems operational' ?>
+        </span>
+      </div>
+    </div>
+  </footer>
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+  <script src="/php-assets/app.js?v=202612077"></script>
+</body>
+</html>
+<?php
+}
+
+function render_hub_start(string $title, array $ctx, string $activePath = '/'): void
+{
+    $brand = $ctx['brand'];
+    $wsUrl = ws_checker_origin();
+    $pub = $ctx['publicStatus'];
+    render_head($title . ' — RichxGuyy Checkers Hub', array_merge($brand, ['appName' => 'RICHXGUYY HUB']));
+    ?>
+<body class="public-body hub-body">
+  <header class="pub-header">
+    <div class="pub-header-inner">
+      <a href="/" class="brand-link">
+        <img src="<?= e(brand_logo_src($brand)) ?>" alt="RichxGuyy Checkers Hub" class="brand-logo" width="32" height="32">
+        <div style="display: flex; flex-direction: column; line-height: 1.15;">
+          <span class="brand-name">RICHXGUYY</span>
+          <span style="font-size: 10.5px; color: var(--accent-fg); font-weight: 600; letter-spacing: 0.06em;">CHECKERS HUB</span>
+        </div>
+      </a>
+      <nav class="pub-nav" aria-label="Checkers Hub">
+        <a href="/" class="pub-nav-link <?= $activePath === '/' ? 'active' : '' ?>">Overview</a>
+        <a href="/tools" class="pub-nav-link <?= $activePath === '/tools' ? 'active' : '' ?>">All Checkers</a>
+        <a href="/tools/ws-checker" class="pub-nav-link <?= $activePath === '/tools/ws-checker' ? 'active' : '' ?>">WS Checker</a>
+        <a href="/api-hub" class="pub-nav-link <?= $activePath === '/api-hub' ? 'active' : '' ?>">API Hub</a>
+        <a href="/status" class="pub-nav-link <?= $activePath === '/status' ? 'active' : '' ?>">Status</a>
+        <button type="button" class="icon-btn" onclick="toggleTheme()" title="Toggle color theme" aria-label="Toggle theme"><?= icon('sun') ?></button>
+        <a href="<?= e($wsUrl) ?>" class="btn btn-primary btn-sm">Launch WS Checker</a>
+        <button type="button" class="icon-btn hub-mob-btn" onclick="document.getElementById('hub-mob-menu')?.classList.toggle('open')" aria-label="Toggle navigation"><?= icon('menu') ?></button>
+      </nav>
+    </div>
+    <div id="hub-mob-menu" class="hub-mob-drawer">
+      <a href="/" class="<?= $activePath === '/' ? 'active' : '' ?>">Overview</a>
+      <a href="/tools" class="<?= $activePath === '/tools' ? 'active' : '' ?>">All Checkers</a>
+      <a href="/tools/ws-checker" class="<?= $activePath === '/tools/ws-checker' ? 'active' : '' ?>">WS Checker</a>
+      <a href="/api-hub" class="<?= $activePath === '/api-hub' ? 'active' : '' ?>">API Hub</a>
+      <a href="/status" class="<?= $activePath === '/status' ? 'active' : '' ?>">System Status</a>
+      <a href="<?= e($wsUrl) ?>" style="color: var(--accent-fg); font-weight: 600;">Launch WS Checker &rarr;</a>
+    </div>
+  </header>
+  <main class="pub-main">
+    <?php render_flash_banner(); ?>
+<?php
+}
+
+function render_hub_end(array $ctx): void
+{
+    $pub = $ctx['publicStatus'];
+    $maint = !empty($pub['maintenance']);
+    $wsUrl = ws_checker_origin();
+    ?>
+  </main>
+  <footer class="pub-footer">
+    <div class="pub-footer-inner">
+      <span>&copy; <?= e(gmdate('Y')) ?> RichxGuyy Checkers Hub. Verification Infrastructure.</span>
+      <div class="footer-links">
+        <a href="/tools">All Checkers</a>
+        <a href="/tools/ws-checker">WS Checker</a>
+        <a href="/api-hub">API Hub</a>
+        <a href="<?= e($wsUrl) ?>">Workspace</a>
+        <a href="/status">Status</a>
+        <span class="footer-meta">
+          <span class="status-dot <?= $maint ? 'warn' : 'online' ?>"></span>
+          <?= $maint ? 'Maintenance' : 'Systems operational' ?>
         </span>
       </div>
     </div>

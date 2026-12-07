@@ -14,6 +14,31 @@ function redirect(string $location, int $status = 302): never
     exit;
 }
 
+function current_host(): string
+{
+    $h = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+    return (string)(preg_replace('/:\d+$/', '', $h) ?? '');
+}
+
+function is_hub_host(): bool
+{
+    return in_array(current_host(), ['richxguyy.com', 'www.richxguyy.com'], true);
+}
+
+function ws_checker_origin(): string
+{
+    $h = current_host();
+    if ($h === 'ws-checker.richxguyy.com' || $h === 'wschecker-web.onrender.com' || str_contains($h, 'localhost') || str_contains($h, '127.0.0.1')) {
+        return (request_is_https() ? 'https' : 'http') . '://' . $h;
+    }
+    return 'https://ws-checker.richxguyy.com';
+}
+
+function hub_origin(): string
+{
+    return 'https://richxguyy.com';
+}
+
 function is_post(): bool
 {
     return strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';

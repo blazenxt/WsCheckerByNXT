@@ -121,7 +121,11 @@ $incLabels = [
 
 $compNamesMap = ['web' => 'Web App', 'api' => 'API Engine', 'db' => 'Database', 'nodes' => 'WA Nodes'];
 
-render_public_start('System Status', $ctx, '/status');
+if (is_hub_host()) {
+    render_hub_start('System Status', $ctx, '/status');
+} else {
+    render_public_start('System Status', $ctx, '/status');
+}
 ?>
 
 <div class="status-shell">
@@ -654,4 +658,8 @@ render_public_start('System Status', $ctx, '/status');
 })();
 </script>
 <?php
-render_public_end($ctx);
+if (is_hub_host()) {
+    render_hub_end($ctx);
+} else {
+    render_public_end($ctx);
+}

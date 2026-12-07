@@ -422,8 +422,8 @@ render_public_start('System Status', $ctx, '/status');
     return dObj.getFullYear() + '-' + pad2(dObj.getMonth() + 1) + '-' + pad2(dObj.getDate());
   }
 
-  var fmtMonthYear = new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' });
-  var fmtFullDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  var fmtMonthYear = new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' });
+  var fmtFullDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   var localNow = new Date();
   var todayStr = localDayKey(localNow);
   var totalBars = (daysData || []).length || 90;

@@ -203,21 +203,15 @@
     if (Number.isNaN(d.getTime())) return String(isoOrMs);
     try {
       if (fmt === 'date') {
-        return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(d);
+        return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(d);
       }
       if (fmt === 'month') {
-        return new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' }).format(d);
+        return new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' }).format(d);
       }
-      if (fmt === 'short') {
-        return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
+      if (fmt === 'short' || fmt === 'short-tz') {
+        return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).format(d);
       }
-      if (fmt === 'short-tz') {
-        return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(d);
-      }
-      if (fmt === 'datetime-tz') {
-        return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(d);
-      }
-      return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(d);
+      return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).format(d);
     } catch (_) {
       return d.toLocaleString();
     }
@@ -225,6 +219,8 @@
 
   window.hydrateLocalTimes = function (root) {
     const scope = root || document;
+    let tzName = '';
+    try { tzName = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) {}
     scope.querySelectorAll('time.local-dt[datetime]').forEach(function (el) {
       const dt = el.getAttribute('datetime');
       const fmt = el.getAttribute('data-fmt') || 'datetime';
@@ -232,7 +228,8 @@
       const formatted = window.formatLocalTime(dt, fmt);
       if (formatted) {
         el.textContent = formatted;
-        el.title = window.formatLocalTime(dt, 'datetime-tz');
+        const full = window.formatLocalTime(dt, 'datetime');
+        el.title = tzName ? (full + ' (' + tzName + ')') : full;
       }
     });
   };

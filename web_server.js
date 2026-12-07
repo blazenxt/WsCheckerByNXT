@@ -284,11 +284,31 @@ function startServer() {
         const d = ensureFeatureDB(db);
         const sInfo = storageInfo();
         const maint = !!d.meta?.maintenance;
+        const isWarmingUp = process.uptime() < 45;
         const allKeys = Object.keys(state.sessions || {});
         const anyConnected = allKeys.some(k => state.sessions[k]?.status === "Connected");
         const publicKeys = allKeys.filter(k => String((d.sessionMeta?.[k] || {}).type || state.sessions[k]?.type || "private").toLowerCase() === "public");
         const publicOnline = publicKeys.filter(k => state.sessions[k]?.status === "Connected").length;
         const activeIncidents = d.meta.incidents.filter(i => i && i.status !== "resolved");
+
+        let nodesStatus = "operational";
+        let nodesDesc = "Linked verification nodes operational";
+        if (maint) {
+            nodesStatus = "maintenance";
+            nodesDesc = "Paused during scheduled maintenance";
+        } else if (publicOnline > 0) {
+            nodesStatus = "operational";
+            nodesDesc = "Shared pool & linked nodes ready";
+        } else if (publicKeys.length > 0 && !isWarmingUp) {
+            nodesStatus = "partial_outage";
+            nodesDesc = "Shared pool reconnecting; private nodes operational";
+        } else if (anyConnected || isWarmingUp) {
+            nodesStatus = "operational";
+            nodesDesc = anyConnected ? "Linked verification nodes operational" : "Verification nodes initializing";
+        } else {
+            nodesStatus = "degraded_performance";
+            nodesDesc = "Waiting for active verification node connection";
+        }
 
         const compMap = {
             web: {
@@ -312,16 +332,8 @@ function startServer() {
             nodes: {
                 id: "nodes",
                 name: "WhatsApp Execution Nodes",
-                description: maint
-                    ? "Paused during scheduled maintenance"
-                    : (publicOnline > 0
-                        ? "Shared pool & linked nodes ready"
-                        : (publicKeys.length > 0
-                            ? "Shared pool reconnecting; private nodes operational"
-                            : (anyConnected ? "Linked verification nodes operational" : "Waiting for active node connection"))),
-                status: maint
-                    ? "maintenance"
-                    : (publicOnline > 0 ? "operational" : (publicKeys.length > 0 ? "partial_outage" : (anyConnected ? "operational" : "degraded_performance"))),
+                description: nodesDesc,
+                status: nodesStatus,
             },
         };
 
@@ -335,11 +347,7 @@ function startServer() {
 
         let overall = maint ? "maintenance" : "operational";
         for (const c of Object.values(compMap)) {
-            if (c.id === "nodes" && !anyConnected && !maint && activeIncidents.length === 0) {
-                overall = worseStatus(overall, "degraded_performance");
-            } else {
-                overall = worseStatus(overall, c.status);
-            }
+            overall = worseStatus(overall, c.status);
         }
         for (const inc of activeIncidents) {
             overall = worseStatus(overall, inc.impact || "degraded_performance");
@@ -349,15 +357,24 @@ function startServer() {
     }
 
     function recordHealthSnapshot() {
-        const { d, overall, compMap } = computePlatformHealth(getDB());
+        const db0 = ensureFeatureDB(getDB());
         const today = new Date().toISOString().slice(0, 10);
+        let migrated = false;
+        if (!db0.meta.uptimeGraceCleanedV1) {
+            db0.meta.uptimeGraceCleanedV1 = true;
+            if ((db0.meta.incidents || []).length === 0 && db0.meta.uptimeDays?.[today]?.overall === "degraded_performance") {
+                delete db0.meta.uptimeDays[today];
+            }
+            migrated = true;
+        }
+        const { d, overall, compMap } = computePlatformHealth(db0);
         const prev = d.meta.uptimeDays[today];
         const nextComp = {};
         for (const [k, v] of Object.entries(compMap)) {
             nextComp[k] = prev?.components?.[k] ? worseStatus(prev.components[k], v.status) : v.status;
         }
         const nextOverall = prev?.overall ? worseStatus(prev.overall, overall) : overall;
-        const unchanged = prev && prev.overall === nextOverall && JSON.stringify(prev.components) === JSON.stringify(nextComp);
+        const unchanged = !migrated && prev && prev.overall === nextOverall && JSON.stringify(prev.components) === JSON.stringify(nextComp);
         if (!unchanged) {
             d.meta.uptimeDays[today] = { overall: nextOverall, components: nextComp, updatedAt: new Date().toISOString() };
             const cutoff = new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10);
@@ -450,7 +467,7 @@ function startServer() {
         };
     }
 
-    setTimeout(() => { try { recordHealthSnapshot(); } catch (_) {} }, 5000);
+    setTimeout(() => { try { recordHealthSnapshot(); } catch (_) {} }, 46000);
     setInterval(() => { try { recordHealthSnapshot(); } catch (_) {} }, 5 * 60 * 1000).unref();
     function audit(actor, action, target = "", details = {}) {
         const db = ensureFeatureDB(getDB());

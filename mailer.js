@@ -72,7 +72,12 @@ async function postJson(url, headers, body, timeoutMs = 12000) {
         });
         const text = await res.text().catch(() => "");
         if (!res.ok) {
-            throw new Error(`Email API ${res.status}: ${text.slice(0, 180) || res.statusText}`);
+            let parsed = null;
+            try { parsed = JSON.parse(text); } catch (_) {}
+            const msg = parsed?.error || parsed?.message || text.slice(0, 180) || res.statusText;
+            const e = new Error(parsed?.error ? msg : `Email API ${res.status}: ${msg}`);
+            if (parsed?.code) e.code = parsed.code;
+            throw e;
         }
         return text;
     } finally {

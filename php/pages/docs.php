@@ -1,0 +1,86 @@
+<?php
+declare(strict_types=1);
+
+$ctx = require_login();
+$user = $ctx['user'];
+$apiKey = (string)($user['apiKey'] ?? 'YOUR_API_KEY');
+$scheme = request_is_https() ? 'https' : 'http';
+$origin = !empty($_SERVER['HTTP_HOST']) ? ($scheme . '://' . $_SERVER['HTTP_HOST']) : 'https://richxguyy.com';
+
+render_app_start('API Documentation', '/docs', $ctx);
+?>
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Interactive Endpoint Explorer</h2>
+      <p class="card-subtitle">Test `/api/v1/check` live against your own API key.</p>
+    </div>
+  </div>
+
+  <div class="inline-form" style="margin-bottom: 14px;">
+    <input type="text" id="docs-key" class="input mono" value="<?= e($apiKey) ?>" placeholder="Your API Key" style="flex: 1; min-width: 200px;">
+    <input type="text" id="docs-number" class="input mono" value="919999999999" placeholder="Phone number e.g. 919999999999" style="width: 220px;">
+    <button type="button" class="btn btn-primary" onclick="runApiTry()">Send Test Request</button>
+  </div>
+
+  <div class="grid-2">
+    <div>
+      <div class="form-label" style="margin-bottom: 6px;">Request Examples</div>
+      <pre class="code-block" id="docs-code">curl "<?= e($origin) ?>/api/v1/check?key=<?= e($apiKey) ?>&amp;number=919999999999"
+
+# Node.js
+fetch("<?= e($origin) ?>/api/v1/check?key=<?= e($apiKey) ?>&amp;number=919999999999")
+
+# Python
+requests.get("<?= e($origin) ?>/api/v1/check", params={"key": "<?= e($apiKey) ?>", "number": "919999999999"})
+
+# PHP
+file_get_contents("<?= e($origin) ?>/api/v1/check?key=<?= e($apiKey) ?>&amp;number=919999999999")</pre>
+    </div>
+    <div>
+      <div class="form-label" style="margin-bottom: 6px;">Live Response</div>
+      <pre class="code-block" id="docs-response">Click "Send Test Request" to inspect live output...</pre>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <div>
+      <h2 class="card-title">Batch Verification Endpoint</h2>
+      <p class="card-subtitle">Check multiple numbers in a single authenticated JSON request.</p>
+    </div>
+  </div>
+  <pre class="code-block">POST <?= e($origin) ?>/api/v1/batch-check
+Content-Type: application/json
+
+{
+  "key": "<?= e($apiKey) ?>",
+  "numbers": ["919876543210", "14155550199"]
+}</pre>
+</div>
+
+<script>
+async function runApiTry() {
+  const key = (document.getElementById('docs-key')?.value || '').trim();
+  const num = (document.getElementById('docs-number')?.value || '').trim();
+  if (!key || !num) return window.toast('Enter both API Key and Phone Number', 'error');
+  const url = '/api/v1/check?key=' + encodeURIComponent(key) + '&number=' + encodeURIComponent(num);
+  const full = location.origin + url;
+  const codeBox = document.getElementById('docs-code');
+  const respBox = document.getElementById('docs-response');
+  if (codeBox) {
+    codeBox.textContent = 'curl "' + full + '"\n\n# Node.js\nfetch("' + full + '")\n\n# Python\nrequests.get("' + location.origin + '/api/v1/check", params={"key": "' + key + '", "number": "' + num + '"})\n\n# PHP\nfile_get_contents("' + full + '")';
+  }
+  if (respBox) respBox.textContent = 'Requesting...';
+  try {
+    const r = await fetch(url);
+    const d = await r.json();
+    if (respBox) respBox.textContent = JSON.stringify(d, null, 2);
+  } catch (e) {
+    if (respBox) respBox.textContent = 'Error: ' + e.message;
+  }
+}
+</script>
+<?php
+render_app_end($ctx);

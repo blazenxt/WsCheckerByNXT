@@ -1,0 +1,98 @@
+worker_processes 1;
+pid /run/nginx.pid;
+error_log /dev/stderr warn;
+
+events {
+    worker_connections 256;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    server_tokens off;
+    sendfile on;
+    tcp_nopush on;
+    keepalive_timeout 65;
+    client_max_body_size 16m;
+
+    gzip on;
+    gzip_types text/plain text/css application/javascript application/json image/svg+xml;
+
+    map $http_x_forwarded_proto $forwarded_proto {
+        default $http_x_forwarded_proto;
+        ""      $scheme;
+    }
+
+    access_log /dev/stdout;
+
+    server {
+        listen 0.0.0.0:__PORT__ default_server;
+        server_name _;
+        root /var/www/empty;
+
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+        location = /manifest.json {
+            alias /app/manifest.json;
+            add_header Cache-Control "public, max-age=3600";
+        }
+
+        location = /sw.js {
+            alias /app/sw.js;
+            default_type application/javascript;
+            add_header Cache-Control "no-cache";
+        }
+
+        location = /favicon.ico {
+            alias /app/assets/favicon-64.png;
+            add_header Cache-Control "public, max-age=86400";
+        }
+
+        location /assets/ {
+            alias /app/assets/;
+            autoindex off;
+            expires 7d;
+            add_header Cache-Control "public, max-age=604800";
+        }
+
+        location /php-assets/ {
+            alias /app/php/assets/;
+            autoindex off;
+            expires 1d;
+            add_header Cache-Control "public, max-age=86400";
+        }
+
+        # Exact /api hits PHP profile/API page; /api/* proxies to Node backend
+        location = /api {
+            include /etc/nginx/fastcgi_params;
+            fastcgi_param SCRIPT_FILENAME /app/php/router.php;
+            fastcgi_param SCRIPT_NAME /router.php;
+            fastcgi_param HTTP_X_FORWARDED_PROTO $forwarded_proto;
+            fastcgi_read_timeout 60s;
+            fastcgi_pass 127.0.0.1:9000;
+        }
+
+        location /api/ {
+            proxy_pass http://127.0.0.1:3001;
+            proxy_http_version 1.1;
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $forwarded_proto;
+            proxy_read_timeout 120s;
+            proxy_send_timeout 120s;
+        }
+
+        # Full PHP 8.2 MPA Front Controller
+        location / {
+            include /etc/nginx/fastcgi_params;
+            fastcgi_param SCRIPT_FILENAME /app/php/router.php;
+            fastcgi_param SCRIPT_NAME /router.php;
+            fastcgi_param HTTP_X_FORWARDED_PROTO $forwarded_proto;
+            fastcgi_read_timeout 60s;
+            fastcgi_pass 127.0.0.1:9000;
+        }
+    }
+}

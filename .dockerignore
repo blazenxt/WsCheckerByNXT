@@ -1,0 +1,12 @@
+node_modules
+.git
+.env
+users.json
+users.json.bak*
+dynamic_config.json
+session_*/
+tmp_results/
+job_state/
+*.log
+proxies.txt
+backup_*.enc

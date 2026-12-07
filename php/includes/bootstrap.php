@@ -1,0 +1,276 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/api.php';
+
+function e(mixed $val): string
+{
+    return htmlspecialchars((string)($val ?? ''), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+function redirect(string $location, int $status = 302): never
+{
+    header('Location: ' . $location, true, $status);
+    exit;
+}
+
+function is_post(): bool
+{
+    return strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
+}
+
+function csrf_token(): string
+{
+    return (string)($_COOKIE['csrf_token'] ?? '');
+}
+
+function verify_post_csrf(): bool
+{
+    $cookie = (string)($_COOKIE['csrf_token'] ?? '');
+    $posted = (string)($_POST['_csrf'] ?? '');
+    if ($cookie === '' || $posted === '') {
+        return false;
+    }
+    return hash_equals($cookie, $posted);
+}
+
+function sanitize_hex_color(?string $color, string $fallback = '#16a34a'): string
+{
+    $c = trim((string)($color ?? ''));
+    if (preg_match('/^#[0-9a-fA-F]{6}$/', $c)) {
+        return strtolower($c);
+    }
+    if (preg_match('/^#[0-9a-fA-F]{3}$/', $c)) {
+        return strtolower($c);
+    }
+    return $fallback;
+}
+
+function set_flash(string $message, string $type = 'info'): void
+{
+    $payload = base64_encode(json_encode(['msg' => $message, 'type' => $type], JSON_UNESCAPED_UNICODE));
+    setcookie('ws_flash', $payload, [
+        'expires' => time() + 120,
+        'path' => '/',
+        'httponly' => true,
+        'samesite' => 'Lax',
+        'secure' => request_is_https(),
+    ]);
+}
+
+function pop_flash(): ?array
+{
+    static $popped = false;
+    static $cached = null;
+    if ($popped) {
+        return $cached;
+    }
+    $popped = true;
+    $raw = (string)($_COOKIE['ws_flash'] ?? '');
+    if ($raw === '') {
+        return null;
+    }
+    setcookie('ws_flash', '', [
+        'expires' => time() - 3600,
+        'path' => '/',
+        'httponly' => true,
+        'samesite' => 'Lax',
+        'secure' => request_is_https(),
+    ]);
+    $json = base64_decode($raw, true);
+    if (!is_string($json)) {
+        return null;
+    }
+    $data = json_decode($json, true);
+    if (!is_array($data) || empty($data['msg'])) {
+        return null;
+    }
+    $cached = [
+        'msg' => (string)$data['msg'],
+        'type' => in_array($data['type'] ?? 'info', ['success', 'error', 'warning', 'info'], true) ? $data['type'] : 'info',
+    ];
+    return $cached;
+}
+
+function clear_auth_cookies(): void
+{
+    foreach (['auth_token', 'csrf_token'] as $name) {
+        setcookie($name, '', [
+            'expires' => time() - 3600,
+            'path' => '/',
+            'samesite' => 'Strict',
+            'secure' => request_is_https(),
+            'httponly' => $name === 'auth_token',
+        ]);
+    }
+}
+
+/**
+ * Loads shared request context: brand, public-status, and current authenticated user (if cookie set).
+ */
+function app_context(): array
+{
+    static $ctx = null;
+    if ($ctx !== null) {
+        return $ctx;
+    }
+
+    $wlRes = api_request('GET', '/api/whitelabel', null, false, 3);
+    $brand = $wlRes['data']['whiteLabel'] ?? [];
+    if (!is_array($brand)) {
+        $brand = [];
+    }
+    $brandDefaults = [
+        'appName' => 'WS CHECKER',
+        'poweredBy' => 'WS CHECKER Engine v2',
+        'support' => '',
+        'customDomain' => '',
+        'footer' => 'WS CHECKER v2 · Multi-Page Operations Suite',
+        'primaryColor' => '#16a34a',
+        'logoData' => '',
+    ];
+    $brand = array_merge($brandDefaults, array_filter($brand, static fn($v) => $v !== null && $v !== ''));
+
+    $stRes = api_request('GET', '/api/public-status', null, false, 3);
+    $publicStatus = $stRes['ok'] ? ($stRes['data'] ?? []) : ['ok' => false, 'sessions' => 0, 'queue' => 0, 'maintenance' => false];
+
+    $auth = null;
+    $notifs = [];
+    if (!empty($_COOKIE['auth_token'])) {
+        $me = api_request('GET', '/api/me', null, false, 4);
+        if ($me['ok'] && !empty($me['data']['user'])) {
+            $auth = $me['data'];
+            $uid = (string)$auth['user']['id'];
+            $notifUrl = !empty($auth['isAdmin']) ? '/api/admin/notifs/' . rawurlencode($uid) : '/api/notifications';
+            $nr = api_request('GET', $notifUrl, null, false, 3);
+            if ($nr['ok'] && is_array($nr['data']['notifs'] ?? null)) {
+                $notifs = $nr['data']['notifs'];
+            }
+        }
+    }
+
+    $ctx = [
+        'brand' => $brand,
+        'publicStatus' => $publicStatus,
+        'auth' => $auth,
+        'user' => $auth['user'] ?? null,
+        'notifs' => $notifs,
+        'maintenance' => !empty($publicStatus['maintenance']),
+    ];
+    return $ctx;
+}
+
+function check_maintenance_gate(): void
+{
+    $ctx = app_context();
+    if (!$ctx['maintenance']) {
+        return;
+    }
+    if (!empty($ctx['auth']['isAdmin'])) {
+        return;
+    }
+    $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+    if (in_array($path, ['/login', '/status', '/changelog'], true)) {
+        return;
+    }
+    http_response_code(503);
+    require __DIR__ . '/../pages/maintenance.php';
+    exit;
+}
+
+function require_login(): array
+{
+    check_maintenance_gate();
+    $ctx = app_context();
+    if ($ctx['auth'] === null) {
+        if (!empty($_COOKIE['auth_token'])) {
+            clear_auth_cookies();
+        }
+        $reqUri = (string)($_SERVER['REQUEST_URI'] ?? '/dashboard');
+        $next = str_starts_with($reqUri, '/') && !str_starts_with($reqUri, '//') ? $reqUri : '/dashboard';
+        set_flash('Please sign in to access this page.', 'info');
+        redirect('/login?next=' . rawurlencode($next));
+    }
+    return $ctx;
+}
+
+function require_admin(): array
+{
+    $ctx = require_login();
+    if (empty($ctx['auth']['isAdmin'])) {
+        render_http_error(403, 'Administrator Access Required', 'Your account does not have administrator permissions for this section.');
+    }
+    return $ctx;
+}
+
+function require_owner(): array
+{
+    $ctx = require_login();
+    if (empty($ctx['auth']['isOwner'])) {
+        render_http_error(403, 'Owner Access Required', 'Only the system owner account can modify this configuration.');
+    }
+    return $ctx;
+}
+
+function render_http_error(int $code, string $title, string $message): never
+{
+    http_response_code($code);
+    $errCode = $code;
+    $errTitle = $title;
+    $errMessage = $message;
+    require __DIR__ . '/../pages/error.php';
+    exit;
+}
+
+function user_tier_label(?array $auth): string
+{
+    if (!$auth) {
+        return 'Guest';
+    }
+    $tier = !empty($auth['isFreeMode']) ? 'Free Mode' : (!empty($auth['isVIP']) ? 'VIP' : (!empty($auth['isPro']) ? 'PRO' : 'Free'));
+    if (!empty($auth['isOwner'])) {
+        return $tier . ' · Owner';
+    }
+    if (!empty($auth['isAdmin'])) {
+        return $tier . ' · Admin';
+    }
+    return $tier;
+}
+
+function fmt_expiry(?array $user): string
+{
+    if (!$user) {
+        return '—';
+    }
+    if (!empty($user['vipExpiry'])) {
+        return 'VIP until ' . date('M j, Y', (int)round(((float)$user['vipExpiry']) / 1000));
+    }
+    if (!empty($user['proExpiry'])) {
+        return 'PRO until ' . date('M j, Y', (int)round(((float)$user['proExpiry']) / 1000));
+    }
+    return 'Standard';
+}
+
+function fmt_uptime(float|int $sec): string
+{
+    $s = max(0, (int)floor($sec));
+    $d = intdiv($s, 86400);
+    $h = intdiv($s % 86400, 3600);
+    $m = intdiv($s % 3600, 60);
+    if ($d > 0) {
+        return "{$d}d {$h}h {$m}m";
+    }
+    if ($h > 0) {
+        return "{$h}h {$m}m";
+    }
+    return "{$m}m " . ($s % 60) . 's';
+}
+
+function fmt_iso_short(?string $iso): string
+{
+    if (!$iso) {
+        return '—';
+    }
+    $ts = strtotime($iso);
+    return $ts ? date('M j, Y · H:i', $ts) : $iso;
+}

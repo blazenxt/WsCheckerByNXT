@@ -1681,7 +1681,8 @@ function startServer() {
         res.status(500).json({ ok: false, error: "Internal Server Error" });
     });
 
-    app.listen(PORT, "0.0.0.0", () => console.log(`\nWS CHECKER v2 API live on port ${PORT}!`));
+    const listenHost = String(process.env.NODE_API_HOST || "0.0.0.0").trim() || "0.0.0.0";
+    app.listen(PORT, listenHost, () => console.log(`\nWS CHECKER v2 API live on ${listenHost}:${PORT}!`));
 }
 
 module.exports = { startServer };

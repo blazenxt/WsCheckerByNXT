@@ -2,13 +2,14 @@
 set -euo pipefail
 
 LISTEN_PORT="${PORT:-10000}"
+export NODE_API_HOST="${NODE_API_HOST:-127.0.0.1}"
 export NODE_API_PORT="3001"
 export NODE_API_URL="http://127.0.0.1:${NODE_API_PORT}"
 export NODE_OPTIONS="${NODE_OPTIONS:---max-old-space-size=256}"
 
 sed "s/__PORT__/${LISTEN_PORT}/g" /app/docker/nginx.conf.template > /etc/nginx/nginx.conf
 
-PORT="${NODE_API_PORT}" node /app/index.js &
+NODE_API_HOST="${NODE_API_HOST}" PORT="${NODE_API_PORT}" node /app/index.js &
 NODE_PID=$!
 
 php-fpm8.2 -F &

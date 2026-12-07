@@ -64,6 +64,7 @@ async function main() {
         username: config.ADMIN_USERNAME,
         password: config.ADMIN_PASSWORD,
         phone: config.OWNER_PHONE,
+        email: config.OWNER_EMAIL,
         name: "Owner",
     });
     if (ownerInfo.generatedPassword) {

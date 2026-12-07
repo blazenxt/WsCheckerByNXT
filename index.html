@@ -907,15 +907,19 @@ h3 .ic{ vertical-align:-0.16em; }
     </div>
   </div>
 
-  <!-- LOGIN (WhatsApp Number + OTP + Admin Fallback) -->
+  <!-- LOGIN (WhatsApp / Email OTP + Admin Fallback) -->
   <div id="auth-panel" class="login-shell">
-    <div class="auth-title" data-i18n="login_title">WhatsApp <span>Login</span></div>
+    <div class="auth-title" data-i18n="login_title">Account <span>Login</span></div>
     <div class="auth-box">
       <img class="auth-logo" src="/assets/logo.png" alt="WS CHECKER v2">
 
       <div id="otp-login-box">
         <div id="otp-step-phone">
-          <p style="font-size:12px;color:var(--text2);margin-bottom:12px;line-height:1.5;">Enter your WhatsApp number with country code. We will send a 6-digit login code directly to your WhatsApp.</p>
+          <div style="display:flex;gap:8px;margin-bottom:12px;">
+            <button type="button" class="btn btn-primary" id="ch-login-wa" style="margin:0;flex:1;padding:9px 10px;font-size:12px;" onclick="setOtpChannel('login','wa')">WhatsApp OTP</button>
+            <button type="button" class="btn btn-ghost" id="ch-login-email" style="margin:0;flex:1;padding:9px 10px;font-size:12px;" onclick="setOtpChannel('login','email')">Email OTP</button>
+          </div>
+          <p id="otp-desc-text" style="font-size:12px;color:var(--text2);margin-bottom:12px;line-height:1.5;">Enter your WhatsApp number with country code. We will send a 6-digit login code directly to your WhatsApp.</p>
           <input type="tel" id="otp-phone" placeholder="WhatsApp Number (e.g. 919876543210)" onkeydown="if(event.key==='Enter')sendOtp('login')" />
           <button class="btn btn-primary" id="btn-send-otp" onclick="sendOtp('login')"><svg class="ic" aria-hidden="true"><use href="#i-zap" xlink:href="#i-zap"></use></svg> Send OTP on WhatsApp</button>
         </div>
@@ -924,7 +928,7 @@ h3 .ic{ vertical-align:-0.16em; }
           <input type="text" id="otp-code" maxlength="6" inputmode="numeric" placeholder="Enter 6-digit OTP" onkeydown="if(event.key==='Enter')verifyOtp('login')" />
           <button class="btn btn-primary" id="btn-verify-otp" onclick="verifyOtp('login')"><svg class="ic" aria-hidden="true"><use href="#i-checkc" xlink:href="#i-checkc"></use></svg> Verify &amp; Login</button>
           <button class="btn btn-ghost" id="btn-resend-otp" onclick="sendOtp('login')">Resend OTP</button>
-          <button class="btn btn-ghost" onclick="resetOtpFlow('login')">Change Number</button>
+          <button class="btn btn-ghost" id="btn-change-otp-target" onclick="resetOtpFlow('login')">Change Number</button>
         </div>
         <button class="btn btn-ghost" style="margin-top:10px;font-size:12px;" onclick="toggleAuthMode('password')">Admin / Password Login</button>
       </div>
@@ -933,20 +937,24 @@ h3 .ic{ vertical-align:-0.16em; }
         <input type="text" id="inp-uid" data-i18n-placeholder="ph_uid" placeholder="Username, Email, or ID" onkeydown="if(event.key==='Enter')login()" />
         <input type="password" id="inp-pass" data-i18n-placeholder="ph_pass" placeholder="Password" onkeydown="if(event.key==='Enter')login()" />
         <button class="btn btn-primary" onclick="login()" data-i18n="login_btn" data-ic="zap">Login</button>
-        <button class="btn btn-ghost" style="margin-top:10px;font-size:12px;" onclick="toggleAuthMode('otp')">Back to WhatsApp OTP Login</button>
+        <button class="btn btn-ghost" style="margin-top:10px;font-size:12px;" onclick="toggleAuthMode('otp')">Back to OTP Login</button>
       </div>
 
       <button class="btn btn-ghost" onclick="showLandingPage()"><svg class="ic" aria-hidden="true"><use href="#i-chevl" xlink:href="#i-chevl"></use></svg> Back</button>
     </div>
   </div>
 
-  <!-- SIGNUP / WHATSAPP OTP REGISTER -->
+  <!-- SIGNUP / WHATSAPP OR EMAIL OTP REGISTER -->
   <div id="signup-panel" class="login-shell">
     <div class="auth-title">Create <span>Account</span></div>
     <div class="auth-box">
       <img class="auth-logo" src="/assets/logo.png" alt="WS CHECKER v2">
       <div id="reg-step-phone">
-        <p style="font-size:12px;color:var(--text2);margin-bottom:12px;line-height:1.5;">Verify your WhatsApp number to create your account instantly — no password needed.</p>
+        <div style="display:flex;gap:8px;margin-bottom:12px;">
+          <button type="button" class="btn btn-primary" id="ch-signup-wa" style="margin:0;flex:1;padding:9px 10px;font-size:12px;" onclick="setOtpChannel('signup','wa')">WhatsApp OTP</button>
+          <button type="button" class="btn btn-ghost" id="ch-signup-email" style="margin:0;flex:1;padding:9px 10px;font-size:12px;" onclick="setOtpChannel('signup','email')">Email OTP</button>
+        </div>
+        <p id="reg-desc-text" style="font-size:12px;color:var(--text2);margin-bottom:12px;line-height:1.5;">Verify your WhatsApp number to create your account instantly — no password needed.</p>
         <input type="text" id="reg-name" placeholder="Your Name (optional)" />
         <input type="tel" id="reg-phone" placeholder="WhatsApp Number (e.g. 919876543210)" onkeydown="if(event.key==='Enter')sendOtp('signup')" />
         <button class="btn btn-primary" id="btn-reg-send-otp" onclick="sendOtp('signup')"><svg class="ic" aria-hidden="true"><use href="#i-zap" xlink:href="#i-zap"></use></svg> Send OTP on WhatsApp</button>
@@ -956,7 +964,7 @@ h3 .ic{ vertical-align:-0.16em; }
         <input type="text" id="reg-otp-code" maxlength="6" inputmode="numeric" placeholder="Enter 6-digit OTP" onkeydown="if(event.key==='Enter')verifyOtp('signup')" />
         <button class="btn btn-primary" id="btn-reg-verify-otp" onclick="verifyOtp('signup')"><svg class="ic" aria-hidden="true"><use href="#i-checkc" xlink:href="#i-checkc"></use></svg> Verify &amp; Create Account</button>
         <button class="btn btn-ghost" id="btn-reg-resend-otp" onclick="sendOtp('signup')">Resend OTP</button>
-        <button class="btn btn-ghost" onclick="resetOtpFlow('signup')">Change Number</button>
+        <button class="btn btn-ghost" id="btn-reg-change-otp-target" onclick="resetOtpFlow('signup')">Change Number</button>
       </div>
       <button class="btn btn-ghost" onclick="showLoginPage()">Already registered? Login</button>
       <button class="btn btn-ghost" onclick="showLandingPage()"><svg class="ic" aria-hidden="true"><use href="#i-chevl" xlink:href="#i-chevl"></use></svg> Back</button>
@@ -1150,6 +1158,14 @@ h3 .ic{ vertical-align:-0.16em; }
             <div style="display:flex; gap:10px;">
                 <input type="tel" id="phone-input" class="input-txt" placeholder="e.g. 919876543210" style="margin:0;">
                 <button class="btn btn-primary" style="margin:0; width:130px;" onclick="savePhone()">SAVE</button>
+            </div>
+        </div>
+        <div style="border-top:1px solid var(--border); padding-top:20px; margin-bottom:20px;">
+            <b style="font-family:'Space Mono'; font-size:13px; color:var(--accent);">EMAIL ADDRESS (OTP LOGIN)</b>
+            <p style="font-size:11px; color:var(--text2); margin:6px 0 10px; font-family:'Space Mono';">Link an email address to sign in anytime using 6-digit Email OTP.</p>
+            <div style="display:flex; gap:10px;">
+                <input type="email" id="email-input" class="input-txt" placeholder="you@example.com" style="margin:0;">
+                <button class="btn btn-primary" style="margin:0; width:130px;" onclick="saveEmail()">SAVE</button>
             </div>
         </div>
         <div style="border-top:1px solid var(--border); padding-top:20px; margin-bottom:20px;">
@@ -1875,7 +1891,7 @@ function copyInputNumbers(){ const {nums}=normalizeInputNumbers(); if(!nums.leng
 function applyAuthSuccess(d, uid){
   USER_ID=String(uid); CSRF_TOKEN=d.csrfToken||''; userInfo=d;
   localStorage.setItem('blaze_uid',USER_ID); localStorage.setItem('blaze_csrf',CSRF_TOKEN); localStorage.removeItem('blaze_token'); localStorage.removeItem('blaze_pass');
-  setTxt('prof-name',d.user.name||d.user.username||'User'); setTxt('prof-id',(d.user.phone?('+'+d.user.phone):('@'+(d.user.username||'user')))+' · ID: '+USER_ID);
+  setTxt('prof-name',d.user.name||d.user.username||'User'); setTxt('prof-id',(d.user.phone?('+'+d.user.phone):(d.user.email||('@'+(d.user.username||'user'))))+' · ID: '+USER_ID);
   const badge=document.getElementById('prof-badge');
   if(badge){ badge.textContent=badgeText(d); badge.className=d.isVIP||d.isOwner?'badge-pro badge-vip':'badge-pro'; }
   if(d.user.lang) setLang(d.user.lang);
@@ -1883,6 +1899,7 @@ function applyAuthSuccess(d, uid){
   setTxt('prof-expiry',d.user.vipExpiry?"VIP Expiry: "+new Date(d.user.vipExpiry).toLocaleDateString():(d.user.proExpiry?"PRO Expiry: "+new Date(d.user.proExpiry).toLocaleDateString():"Expiry: Lifetime"));
   if(d.user.webhookUrl) setVal('webhook-input', d.user.webhookUrl);
   if(d.user.phone) setVal('phone-input', d.user.phone);
+  if(d.user.email) setVal('email-input', d.user.email);
   setDisplay('btn-notif','block'); setInterval(pollNotifs,5000); if(d.isAdmin){ setDisplay('nav-admin-head','block'); setDisplay('nav-admin','block'); setDisplay('nav-support','block'); setDisplay('nav-audit','block'); setDisplay('nav-vouchers','block'); setDisplay('nav-proxies','block'); setDisplay('pt-otp','inline-flex'); if(d.isOwner) setDisplay('nav-branding','block'); setDisplay('nav-security','block'); } if(d.isOwner) setDisplay('owner-mode-card','block');
   hidePublicPanels(); setDisplay('main-nav','flex'); setDisplay('btn-menu','block'); setDisplay('app-container','block'); setDisplay('global-status','flex'); setDisplay('logout-btn','block'); setDisplay('live-clock','block');
   switchTab(safeInitialTab(), null, false);
@@ -1892,6 +1909,33 @@ function applyAuthSuccess(d, uid){
 }
 
 let otpCooldownTimer = null;
+const otpChannel = { login: 'wa', signup: 'wa' };
+function setOtpChannel(ctx='login', ch='wa'){
+  const isReg = ctx === 'signup';
+  otpChannel[ctx] = ch === 'email' ? 'email' : 'wa';
+  const isEmail = otpChannel[ctx] === 'email';
+  const waBtn = document.getElementById(isReg ? 'ch-signup-wa' : 'ch-login-wa');
+  const emBtn = document.getElementById(isReg ? 'ch-signup-email' : 'ch-login-email');
+  if(waBtn) waBtn.className = 'btn ' + (isEmail ? 'btn-ghost' : 'btn-primary');
+  if(emBtn) emBtn.className = 'btn ' + (isEmail ? 'btn-primary' : 'btn-ghost');
+  const inp = document.getElementById(isReg ? 'reg-phone' : 'otp-phone');
+  if(inp){
+    inp.type = isEmail ? 'email' : 'tel';
+    inp.placeholder = isEmail ? 'Email Address (e.g. you@example.com)' : 'WhatsApp Number (e.g. 919876543210)';
+    inp.value = '';
+  }
+  const desc = document.getElementById(isReg ? 'reg-desc-text' : 'otp-desc-text');
+  if(desc){
+    desc.textContent = isEmail
+      ? (isReg ? 'Verify your email address to create your account instantly — no password needed.' : 'Enter your email address. We will send a 6-digit login code to your inbox.')
+      : (isReg ? 'Verify your WhatsApp number to create your account instantly — no password needed.' : 'Enter your WhatsApp number with country code. We will send a 6-digit login code directly to your WhatsApp.');
+  }
+  const sendBtn = document.getElementById(isReg ? 'btn-reg-send-otp' : 'btn-send-otp');
+  if(sendBtn) sendBtn.innerHTML = icMark('zap') + (isEmail ? ' Send OTP on Email' : ' Send OTP on WhatsApp');
+  const chBtn = document.getElementById(isReg ? 'btn-reg-change-otp-target' : 'btn-change-otp-target');
+  if(chBtn) chBtn.textContent = isEmail ? 'Change Email' : 'Change Number';
+  resetOtpFlow(ctx);
+}
 function toggleAuthMode(mode){
   const isPass = mode === 'password';
   setDisplay('otp-login-box', isPass ? 'none' : 'block');
@@ -1922,36 +1966,47 @@ function startOtpCooldown(btnId, sec=30){
 }
 async function sendOtp(ctx='login'){
   const isReg = ctx === 'signup';
-  const phone = getVal(isReg ? 'reg-phone' : 'otp-phone').replace(/[^0-9]/g,'');
-  if(!phone || phone.length < 7) return toast('Enter a valid WhatsApp number with country code','error');
+  const isEmail = otpChannel[ctx] === 'email';
+  const raw = getVal(isReg ? 'reg-phone' : 'otp-phone').trim();
+  const target = isEmail ? raw.toLowerCase() : raw.replace(/[^0-9]/g,'');
+  if(isEmail ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target) : (!target || target.length < 7)){
+    return toast(isEmail ? 'Enter a valid email address' : 'Enter a valid WhatsApp number with country code','error');
+  }
   const sendBtn = document.getElementById(isReg ? 'btn-reg-send-otp' : 'btn-send-otp');
   if(sendBtn){ sendBtn.disabled = true; sendBtn.textContent = 'Sending OTP...'; }
   try{
-    const r = await apiFetch('/api/auth/send-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone})});
+    const url = isEmail ? '/api/auth/send-email-otp' : '/api/auth/send-otp';
+    const payload = isEmail ? { email: target } : { phone: target };
+    const r = await apiFetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const d = await r.json();
     if(!d.ok) throw new Error(d.message || d.error || 'Failed to send OTP');
     setDisplay(isReg ? 'reg-step-phone' : 'otp-step-phone', 'none');
     setDisplay(isReg ? 'reg-step-code' : 'otp-step-code', 'block');
-    setTxt(isReg ? 'reg-sent-hint' : 'otp-sent-hint', `OTP sent to +${phone} on WhatsApp (valid 5 min).`);
+    setTxt(isReg ? 'reg-sent-hint' : 'otp-sent-hint', isEmail ? `OTP sent to ${target} (valid 5 min).` : `OTP sent to +${target} on WhatsApp (valid 5 min).`);
     startOtpCooldown(isReg ? 'btn-reg-resend-otp' : 'btn-resend-otp', d.cooldown || 30);
-    toast('OTP sent on WhatsApp!','success');
+    toast(isEmail ? 'OTP sent to your email!' : 'OTP sent on WhatsApp!','success');
   }catch(e){
     toast(e.message || 'Could not send OTP','error');
     playErrorSound();
   }finally{
-    if(sendBtn){ sendBtn.disabled = false; sendBtn.innerHTML = icMark('zap') + ' Send OTP on WhatsApp'; }
+    if(sendBtn) sendBtn.disabled = false;
+    if(sendBtn) sendBtn.innerHTML = icMark('zap') + (isEmail ? ' Send OTP on Email' : ' Send OTP on WhatsApp');
   }
 }
 async function verifyOtp(ctx='login'){
   const isReg = ctx === 'signup';
-  const phone = getVal(isReg ? 'reg-phone' : 'otp-phone').replace(/[^0-9]/g,'');
+  const isEmail = otpChannel[ctx] === 'email';
+  const raw = getVal(isReg ? 'reg-phone' : 'otp-phone').trim();
+  const target = isEmail ? raw.toLowerCase() : raw.replace(/[^0-9]/g,'');
   const otp = getVal(isReg ? 'reg-otp-code' : 'otp-code').replace(/[^0-9]/g,'');
   const name = isReg ? getVal('reg-name').trim() : '';
-  if(!phone || otp.length !== 6) return toast('Enter the 6-digit OTP from WhatsApp','error');
+  if(!target || otp.length !== 6) return toast(isEmail ? 'Enter the 6-digit OTP from your email' : 'Enter the 6-digit OTP from WhatsApp','error');
   const vBtn = document.getElementById(isReg ? 'btn-reg-verify-otp' : 'btn-verify-otp');
   if(vBtn){ vBtn.disabled = true; vBtn.textContent = 'Verifying...'; }
   try{
-    const r = await apiFetch('/api/auth/verify-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone,otp,name})});
+    const url = isEmail ? '/api/auth/verify-email-otp' : '/api/auth/verify-otp';
+    const payload = isEmail ? { email: target, otp, name } : { phone: target, otp, name };
+    const r = await apiFetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const d = await r.json();
     if(!d.ok) throw new Error(d.message || d.error || 'Verification failed');
     applyAuthSuccess(d, d.user.id);
@@ -1980,13 +2035,14 @@ async function hydrateSession(){
   try{
     const r=await apiFetch('/api/me'); const d=await r.json(); if(!d.ok) throw new Error(d.error||'Session expired');
     USER_ID=String(d.user.id); userInfo=d;
-    setTxt('prof-name',d.user.name||d.user.username||'User'); setTxt('prof-id',(d.user.phone?('+'+d.user.phone):('@'+(d.user.username||'user')))+' · ID: '+USER_ID);
+    setTxt('prof-name',d.user.name||d.user.username||'User'); setTxt('prof-id',(d.user.phone?('+'+d.user.phone):(d.user.email||('@'+(d.user.username||'user'))))+' · ID: '+USER_ID);
     const badge=document.getElementById('prof-badge');
     if(badge){ badge.textContent=badgeText(d); badge.className=d.isVIP||d.isOwner?'badge-pro badge-vip':'badge-pro'; }
     setTxt('api-key-box',d.user.apiKey||'No API Key. Click Generate.');
     setTxt('prof-expiry',d.user.vipExpiry?"VIP Expiry: "+new Date(d.user.vipExpiry).toLocaleDateString():(d.user.proExpiry?"PRO Expiry: "+new Date(d.user.proExpiry).toLocaleDateString():"Expiry: Lifetime"));
     if(d.user.webhookUrl) setVal('webhook-input', d.user.webhookUrl);
   if(d.user.phone) setVal('phone-input', d.user.phone);
+  if(d.user.email) setVal('email-input', d.user.email);
     setDisplay('btn-notif','block'); setInterval(pollNotifs,5000); if(d.isAdmin){ setDisplay('nav-admin-head','block'); setDisplay('nav-admin','block'); setDisplay('nav-support','block'); setDisplay('nav-audit','block'); setDisplay('nav-vouchers','block'); setDisplay('nav-proxies','block'); setDisplay('pt-otp','inline-flex'); if(d.isOwner) setDisplay('nav-branding','block'); setDisplay('nav-security','block'); } if(d.isOwner) setDisplay('owner-mode-card','block');
     hidePublicPanels(); setDisplay('main-nav','flex'); setDisplay('btn-menu','block'); setDisplay('app-container','block'); setDisplay('global-status','flex'); setDisplay('logout-btn','block'); setDisplay('live-clock','block');
     switchTab(safeInitialTab(), null, false); fetchSysStatus(); if(prefs.refresh && !liveStatusPoll) liveStatusPoll=setInterval(fetchSysStatus,10000);
@@ -2381,7 +2437,17 @@ async function savePhone(){
     const d=await r.json();
     if(!d.ok) throw new Error(d.error||'Failed');
     toast(d.phone?`WhatsApp linked: +${d.phone}`:'WhatsApp number cleared','success');
-    if(userInfo?.user){ userInfo.user.phone=d.phone; setTxt('prof-id',(d.phone?('+'+d.phone):('@'+(userInfo.user.username||'user')))+' · ID: '+USER_ID); }
+    if(userInfo?.user){ userInfo.user.phone=d.phone; setTxt('prof-id',(d.phone?('+'+d.phone):(userInfo.user.email||('@'+(userInfo.user.username||'user'))))+' · ID: '+USER_ID); }
+  }catch(e){ toast(e.message,'error'); }
+}
+async function saveEmail(){
+  const email=getVal('email-input').trim().toLowerCase();
+  try{
+    const r=await apiFetch('/api/user/set-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email})});
+    const d=await r.json();
+    if(!d.ok) throw new Error(d.error||'Failed');
+    toast(d.email?`Email linked: ${d.email}`:'Email cleared','success');
+    if(userInfo?.user){ userInfo.user.email=d.email; setTxt('prof-id',(userInfo.user.phone?('+'+userInfo.user.phone):(d.email||('@'+(userInfo.user.username||'user'))))+' · ID: '+USER_ID); }
   }catch(e){ toast(e.message,'error'); }
 }
 async function cmdReset(){ try{await apiFetch('/api/reset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({uid:USER_ID})});}catch(e){} toast('Engine Reset','success'); }

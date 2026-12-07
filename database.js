@@ -510,6 +510,22 @@ function setUserPhone(uid, phone) {
     return true;
 }
 
+function setUserEmail(uid, email) {
+    const db = getDB(); uid = Number(uid);
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    if (!db.users[uid]) return false;
+    if (cleanEmail) {
+        for (const u of Object.values(db.users || {})) {
+            if (u && Number(u.id) !== uid && u.email && String(u.email).toLowerCase() === cleanEmail) {
+                return false;
+            }
+        }
+    }
+    db.users[uid].email = cleanEmail || null;
+    saveDB(db);
+    return true;
+}
+
 function generateApiKey(uid, expiresInDays = null) {
     const db = getDB(); uid = Number(uid); if (!db.users[uid]) return null;
     const key = "B3AST-" + crypto.randomBytes(24).toString("base64url").toUpperCase();
@@ -659,6 +675,62 @@ function registerOrLoginPhoneUser({ phone, name = "" }) {
     return { ok: true, user: db.users[uid], isNew: true };
 }
 
+function findUserByEmail(email) {
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) return null;
+    const db = getDB();
+    for (const u of Object.values(db.users || {})) {
+        if (!u) continue;
+        if (u.email && String(u.email).toLowerCase() === cleanEmail) return u;
+        if (u.username && String(u.username).toLowerCase() === cleanEmail) return u;
+    }
+    return null;
+}
+
+function registerOrLoginEmailUser({ email, name = "" }) {
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return { ok: false, error: "Invalid email address." };
+    }
+    const db = getDB();
+    for (const u of Object.values(db.users || {})) {
+        if (!u) continue;
+        if ((u.email && String(u.email).toLowerCase() === cleanEmail) || (u.username && String(u.username).toLowerCase() === cleanEmail)) {
+            u.email = cleanEmail;
+            u.lastSeen = new Date().toISOString();
+            if (name && (!u.name || u.name === cleanEmail || u.name === "User")) {
+                u.name = String(name).trim();
+            }
+            saveDB(db);
+            return { ok: true, user: u, isNew: false };
+        }
+    }
+
+    const uid = nextUserId(db);
+    const localPart = cleanEmail.split("@")[0];
+    const cleanName = String(name || "").trim() || localPart;
+    db.users[uid] = {
+        id: uid,
+        username: cleanEmail,
+        phone: null,
+        email: cleanEmail,
+        name: cleanName,
+        count: 0,
+        banned: false,
+        web_pass: "",
+        passwordHash: "",
+        apiKey: null,
+        webhookUrl: null,
+        lang: "en",
+        proExpiry: null,
+        vipExpiry: null,
+        joinedAt: new Date().toISOString(),
+        lastSeen: new Date().toISOString(),
+    };
+    saveDB(db);
+    return { ok: true, user: db.users[uid], isNew: true };
+}
+
 function nextUserId(db) {
     let maxId = 100000;
     for (const k of Object.keys(db.users || {})) {
@@ -726,10 +798,11 @@ function changeUserPassword(uid, newPassword) {
     return true;
 }
 
-function ensureOwnerAccount({ ownerId, username = "admin", password = "", name = "Owner", phone = "" }) {
+function ensureOwnerAccount({ ownerId, username = "admin", password = "", name = "Owner", phone = "", email = "" }) {
     const db = getDB();
     const oid = Number(ownerId) || 1;
     const cleanPhone = String(phone || "").replace(/[^0-9]/g, "");
+    const cleanEmail = String(email || "").trim().toLowerCase();
     if (!Array.isArray(db.admins)) db.admins = [];
     if (!db.admins.includes(oid)) db.admins.unshift(oid);
 
@@ -742,7 +815,7 @@ function ensureOwnerAccount({ ownerId, username = "admin", password = "", name =
             id: oid,
             username: username || "admin",
             phone: cleanPhone || null,
-            email: null,
+            email: cleanEmail || null,
             name: name || "Owner",
             count: 0,
             banned: false,
@@ -760,6 +833,7 @@ function ensureOwnerAccount({ ownerId, username = "admin", password = "", name =
     } else if (password && String(password).length >= 4) {
         db.users[oid].username = username || db.users[oid].username || "admin";
         if (cleanPhone) db.users[oid].phone = cleanPhone;
+        if (cleanEmail) db.users[oid].email = cleanEmail;
         db.users[oid].passwordHash = hashUserPassword(String(password));
         saveDB(db);
     } else if (!db.users[oid].passwordHash && !db.users[oid].web_pass) {
@@ -768,8 +842,12 @@ function ensureOwnerAccount({ ownerId, username = "admin", password = "", name =
         if (!db.users[oid].username || db.users[oid].username === "NoUser") {
             db.users[oid].username = username || "admin";
         }
+        if (cleanPhone) db.users[oid].phone = cleanPhone;
+        if (cleanEmail) db.users[oid].email = cleanEmail;
         saveDB(db);
     } else {
+        if (cleanPhone) db.users[oid].phone = cleanPhone;
+        if (cleanEmail) db.users[oid].email = cleanEmail;
         saveDB(db);
     }
 
@@ -814,8 +892,8 @@ module.exports = {
     addAdmin, removeAdmin, addSubscriber, removeSubscriber, addVIP, removeVIP, 
     banUser, unbanUser, createVoucher, redeemVoucher, 
     generateApiKey, getUidByApiKey, setWebhook, setUserLang, getUserLang,
-    setMaintenance, saveSessionMeta, deleteSessionMeta, saveSystemWaMeta, deleteSystemWaMeta, setUserPhone, generateWebPass, verifyWebPass, getStats,
+    setMaintenance, saveSessionMeta, deleteSessionMeta, saveSystemWaMeta, deleteSystemWaMeta, setUserPhone, setUserEmail, generateWebPass, verifyWebPass, getStats,
     ensureUserRow, extendPlanStack, revokePlanDays, openSupport, isSupportOpen, closeSupport,
-    hashUserPassword, verifyUserPassword, findUserByLogin, findUserByPhone, registerOrLoginPhoneUser, registerWebUser, changeUserPassword, ensureOwnerAccount,
+    hashUserPassword, verifyUserPassword, findUserByLogin, findUserByPhone, findUserByEmail, registerOrLoginPhoneUser, registerOrLoginEmailUser, registerWebUser, changeUserPassword, ensureOwnerAccount,
     initDB, syncDB, dbBackend, storageInfo, warnStorageIfEphemeral, restoreDatabase
 };

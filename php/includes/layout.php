@@ -77,7 +77,7 @@ function render_head(string $title, array $brand): void
     $accent = sanitize_hex_color($brand['primaryColor'] ?? '#16a34a', '#16a34a');
     $appName = (string)($brand['appName'] ?? 'WS CHECKER');
     $csrf = csrf_token();
-    $ver = '202612083';
+    $ver = '202612084';
     ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
@@ -115,7 +115,7 @@ function brand_logo_src(array $brand): string
     if (str_starts_with($logo, 'data:image/') || str_starts_with($logo, 'https://') || str_starts_with($logo, 'http://') || str_starts_with($logo, '/')) {
         return $logo;
     }
-    return '/assets/logo.png?v=202612083';
+    return '/assets/logo.png?v=202612084';
 }
 
 function render_public_start(string $title, array $ctx, string $activePath = '/'): void
@@ -171,7 +171,7 @@ function render_public_end(array $ctx): void
     </div>
   </footer>
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/php-assets/app.js?v=202612083"></script>
+  <script src="/php-assets/app.js?v=202612084"></script>
 </body>
 </html>
 <?php
@@ -243,7 +243,7 @@ function render_hub_end(array $ctx): void
     </div>
   </footer>
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/php-assets/app.js?v=202612083"></script>
+  <script src="/php-assets/app.js?v=202612084"></script>
 </body>
 </html>
 <?php
@@ -445,9 +445,9 @@ function render_app_end(array $ctx, array $scripts = []): void
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/php-assets/app.js?v=202612083"></script>
+  <script src="/php-assets/app.js?v=202612084"></script>
   <?php foreach ($scripts as $src): ?>
-    <script src="<?= e($src) ?>?v=202612083"></script>
+    <script src="<?= e($src) ?>?v=202612084"></script>
   <?php endforeach; ?>
 </body>
 </html>

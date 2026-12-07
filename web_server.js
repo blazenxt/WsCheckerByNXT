@@ -502,7 +502,7 @@ function startServer() {
         return { db, u, id, uid: nUid };
     }
     if (!state.jobQueue) state.jobQueue = [];
-    function startWebCheckJob(uid, numbers) {
+    function startWebCheckJob(uid, numbers, options = {}) {
         const nUid = Number(uid);
         const db = getDB();
         const dynConfig = config.dynamic;
@@ -516,7 +516,7 @@ function startServer() {
             return { ok: false, status: 409, error: "A check job is already running for your account." };
         }
         if (state.processingUsers.size >= (dynConfig.MAX_PARALLEL || 5)) {
-            const job = enqueueCheckJob(nUid, numbers, "web");
+            const job = enqueueCheckJob(nUid, numbers, "web", options);
             return { ok: true, queued: true, position: state.jobQueue.length, jobId: job.id };
         }
 
@@ -537,14 +537,14 @@ function startServer() {
 
         state.addProcessing(nUid);
         state.initWebState(nUid, numbers.length);
-        runHumanChecker(nUid, numbers, activeSocks).catch((err) => {
+        runHumanChecker(nUid, numbers, activeSocks, { mode: options.mode || "safe_10k" }).catch((err) => {
             console.error("❌ Checker crash:", err);
             state.removeProcessing(nUid);
         });
         return { ok: true, queued: false };
     }
-    function enqueueCheckJob(uid, numbers, source = 'web') {
-        const job = { id: crypto.randomBytes(8).toString('hex'), uid, numbers, source, status:'Queued', queuedAt:new Date().toISOString() };
+    function enqueueCheckJob(uid, numbers, source = 'web', options = {}) {
+        const job = { id: crypto.randomBytes(8).toString('hex'), uid, numbers, source, mode: options.mode || "safe_10k", status:'Queued', queuedAt:new Date().toISOString() };
         state.jobQueue.push(job);
         if (state.pushUserNotification) state.pushUserNotification(uid, `Job queued: ${numbers.length} numbers`, 'info');
         return job;
@@ -556,7 +556,7 @@ function startServer() {
                 const job = state.jobQueue.shift();
                 if (!job) break;
                 if (state.isProcessing(job.uid)) { state.jobQueue.push(job); break; }
-                const res = startWebCheckJob(job.uid, job.numbers);
+                const res = startWebCheckJob(job.uid, job.numbers, { mode: job.mode });
                 if (res.ok && !res.queued && state.pushUserNotification) {
                     state.pushUserNotification(job.uid, `Queued job started: ${job.numbers.length} numbers`, 'info');
                 }
@@ -1001,7 +1001,28 @@ function startServer() {
     app.get("/api/progress/:uid", requireAuth, (req, res) => {
         const nUid = assertSelfOrAdmin(req, res, req.params.uid);
         if (!nUid) return;
-        res.json({ ok: true, progress: state.getWebState(nUid) || null, results: state.lastResults[nUid] || { reg: [], unreg: [], failed: [] } });
+        const prog = state.getWebState(nUid) || null;
+        const full = state.lastResults[nUid] || { reg: [], unreg: [], failed: [] };
+        const counts = {
+            reg: Array.isArray(full.reg) ? full.reg.length : 0,
+            unreg: Array.isArray(full.unreg) ? full.unreg.length : 0,
+            failed: Array.isArray(full.failed) ? full.failed.length : 0,
+            bizCount: Number(prog?.bizCount || 0),
+        };
+        if (String(req.query.lite || "") === "1") {
+            return res.json({
+                ok: true,
+                lite: true,
+                progress: prog,
+                counts,
+                results: {
+                    reg: (full.reg || []).slice(0, 150),
+                    unreg: (full.unreg || []).slice(0, 150),
+                    failed: (full.failed || []).slice(0, 150),
+                },
+            });
+        }
+        res.json({ ok: true, lite: false, progress: prog, counts, results: full });
     });
 
     app.post("/api/start-check", requireAuth, (req, res) => {
@@ -1011,7 +1032,7 @@ function startServer() {
         if (!Array.isArray(req.body.numbers)) return res.status(400).json({ ok: false, error: "numbers must be an array" });
         const numbers = req.body.numbers.map(n => String(n).replace(/[^0-9]/g, "")).filter(n => n.length >= 7 && n.length <= 15);
         if (!numbers.length) return res.status(400).json({ ok: false, error: "No valid numbers" });
-        const r = startWebCheckJob(uid, numbers);
+        const r = startWebCheckJob(uid, numbers, { mode: req.body?.mode || "safe_10k" });
         if (!r.ok) return res.status(r.status || 400).json({ ok: false, error: r.error });
         res.json(r);
     });
@@ -1061,7 +1082,7 @@ function startServer() {
         let job; try { job = JSON.parse(fs.readFileSync(file, "utf8")); } catch (_) {}
         const numbers = (job?.remaining || []).map(n => String(n).replace(/[^0-9]/g, "")).filter(n => n.length >= 7 && n.length <= 15);
         if (!numbers.length) return res.status(400).json({ ok:false, error:"No remaining numbers" });
-        const r = startWebCheckJob(uid, numbers);
+        const r = startWebCheckJob(uid, numbers, { mode: job?.mode || req.body?.mode || "safe_10k" });
         if (!r.ok) return res.status(r.status || 400).json({ ok: false, error: r.error });
         res.json({ ok:true, remaining:numbers.length, queued: !!r.queued });
     });

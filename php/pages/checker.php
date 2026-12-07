@@ -92,6 +92,18 @@ render_app_start('Number Checker', '/checker', $ctx);
         </div>
       <?php endif; ?>
 
+      <div class="form-group" style="margin-bottom: 14px;">
+        <label class="form-label" for="scan-mode">Scan Engine Profile</label>
+        <select id="scan-mode" class="select">
+          <option value="safe_10k" selected>Safe 10k USync (1-Session Batched · Recommended)</option>
+          <option value="fast_10k">Turbo 10k USync (Faster Pacing · Higher Risk)</option>
+          <option value="deep">Deep Profile (Biz, Bio &amp; DP · Best &lt; 500)</option>
+        </select>
+        <div class="small muted" style="margin-top: 6px; line-height: 1.45;">
+          Batched USync checks up to 25 numbers per WhatsApp query with randomized jitter and safety pauses every 1,000 numbers. Use aged sessions and residential proxies for high volume; no client pacing can guarantee zero Meta restrictions.
+        </div>
+      </div>
+
       <div class="inline-form">
         <button type="button" id="btn-start-check" class="btn btn-primary" onclick="checkerStart()" style="flex: 1;"><?= icon('play') ?> Start Check</button>
         <button type="button" id="btn-abort-check" class="btn btn-danger" onclick="checkerAbort()" disabled><?= icon('stop') ?> Abort</button>

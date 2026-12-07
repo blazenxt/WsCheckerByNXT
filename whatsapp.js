@@ -92,7 +92,8 @@ function safetyGate() {
             } catch (e) {
                 failStreak++;
                 const code = (e && e.output && e.output.statusCode) || (e && (e.status || e.statusCode));
-                if (code === 429 || code === 401 || code === 403 || failStreak >= cfg.maxFails) {
+                const msg = String(e?.message || "").toLowerCase();
+                if (code === 429 || code === 401 || code === 403 || /rate|overlimit|restrict/i.test(msg) || failStreak >= cfg.maxFails) {
                     pausedUntil = Date.now() + cfg.pauseMs;
                     failStreak = 0;
                     console.warn(`🛡️ [WA] Safety pause ${Math.round(cfg.pauseMs / 1000)}s on node ${sessionId} (${String(e.message || e).slice(0, 90)})`);

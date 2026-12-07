@@ -11,6 +11,7 @@
   let regNums = (init.results && Array.isArray(init.results.reg)) ? init.results.reg : [];
   let unregNums = (init.results && Array.isArray(init.results.unreg)) ? init.results.unreg : [];
   let failedNums = (init.results && Array.isArray(init.results.failed)) ? init.results.failed : [];
+  let liveCounts = null;
   let activeTab = 'reg';
   let activeFilter = 'ALL';
   let checking = false;
@@ -173,9 +174,9 @@
     const r = document.getElementById('count-reg');
     const u = document.getElementById('count-unreg');
     const f = document.getElementById('count-failed');
-    if (r) r.textContent = String(regNums.length);
-    if (u) u.textContent = String(unregNums.length);
-    if (f) f.textContent = String(failedNums.length);
+    if (r) r.textContent = String(liveCounts ? liveCounts.reg : regNums.length);
+    if (u) u.textContent = String(liveCounts ? liveCounts.unreg : unregNums.length);
+    if (f) f.textContent = String(liveCounts ? liveCounts.failed : failedNums.length);
   }
 
   function itemNum(x) {
@@ -253,22 +254,40 @@
     pollOnce();
   }
 
-  async function pollOnce() {
+  async function hydrateFullResults() {
     try {
       const r = await window.apiFetch('/api/progress/' + encodeURIComponent(UID));
+      const d = await r.json();
+      if (d && d.results) {
+        liveCounts = null;
+        regNums = d.results.reg || [];
+        unregNums = d.results.unreg || [];
+        failedNums = d.results.failed || [];
+        renderCounts();
+        window.checkerRenderResults();
+      }
+    } catch (e) {}
+  }
+
+  async function pollOnce() {
+    try {
+      const r = await window.apiFetch('/api/progress/' + encodeURIComponent(UID) + '?lite=1');
       const d = await r.json();
       const p = d.progress;
       if (!p) return;
 
       const sp = ((p.current || 0) / Math.max(1, (Date.now() - startedAt) / 1000)).toFixed(1);
       const eta = calcEta(p.current || 0, p.total || 0);
-      setMetrics(p.current || 0, p.total || 0, sp, eta, String(p.nodes || '--'), 'Status: ' + (p.status || 'Running'));
+      const stLabel = p.phaseNote ? String(p.phaseNote) : ('Status: ' + (p.status || 'Running'));
+      setMetrics(p.current || 0, p.total || 0, sp, eta, String(p.nodes || '--'), stLabel);
 
+      if (d.counts) liveCounts = d.counts;
       if (d.results) {
         regNums = d.results.reg || [];
         unregNums = d.results.unreg || [];
         failedNums = d.results.failed || [];
         renderCounts();
+        if (regNums.length <= 150 && unregNums.length <= 150) window.checkerRenderResults();
       }
 
       if (['Completed', 'Cancelled', 'Error'].includes(p.status)) {
@@ -276,7 +295,7 @@
         pollTimer = null;
         setRunningUI(false);
         lastDuration = Date.now() - startedAt;
-        window.checkerRenderResults();
+        await hydrateFullResults();
         if (p.status === 'Completed') {
           setMetrics(p.total || 0, p.total || 0, sp, 'Done (' + formatDuration(lastDuration) + ')', String(p.nodes || '--'), 'Completed in ' + formatDuration(lastDuration));
           window.toast('Scan complete: ' + regNums.length + ' registered found', 'success');
@@ -291,8 +310,10 @@
     if (checking) return;
     const nums = normalizeNumbers().nums;
     if (!nums.length) return window.toast('Please provide valid phone numbers', 'error');
+    const mode = document.getElementById('scan-mode')?.value || 'safe_10k';
 
     startedAt = Date.now();
+    liveCounts = null;
     regNums = []; unregNums = []; failedNums = [];
     renderCounts();
     window.checkerRenderResults();
@@ -303,7 +324,7 @@
       const r = await window.apiFetch('/api/start-check', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ uid: UID, numbers: nums })
+        body: JSON.stringify({ uid: UID, numbers: nums, mode: mode })
       });
       const d = await r.json();
       if (!d.ok) {

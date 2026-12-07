@@ -96,6 +96,11 @@ const defaultDynamicConfig = {
     WA_MAX_FAILS_BEFORE_PAUSE: 6,
     WA_PAUSE_MS: 45000,
     WA_MAX_RECONNECT_TRIES: 9,
+    USYNC_BATCH_SIZE: 25,
+    USYNC_GAP_MIN_MS: 450,
+    USYNC_GAP_MAX_MS: 850,
+    USYNC_COOLDOWN_EVERY: 1000,
+    USYNC_COOLDOWN_MS: 10000,
     ENABLE_WEBHOOKS: true,       // Allow POSTing results to external servers
 };
 

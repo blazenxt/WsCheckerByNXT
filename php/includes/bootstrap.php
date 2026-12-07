@@ -129,14 +129,25 @@ function pop_flash(): ?array
 
 function clear_auth_cookies(): void
 {
-    foreach (['auth_token', 'csrf_token'] as $name) {
-        setcookie($name, '', [
-            'expires' => time() - 3600,
-            'path' => '/',
-            'samesite' => 'Strict',
-            'secure' => request_is_https(),
-            'httponly' => $name === 'auth_token',
-        ]);
+    $h = current_host();
+    $domains = [''];
+    if ($h === 'richxguyy.com' || str_ends_with($h, '.richxguyy.com')) {
+        $domains[] = '.richxguyy.com';
+    }
+    foreach ($domains as $dom) {
+        foreach (['auth_token', 'csrf_token'] as $name) {
+            $opts = [
+                'expires' => time() - 3600,
+                'path' => '/',
+                'samesite' => 'Lax',
+                'secure' => request_is_https(),
+                'httponly' => $name === 'auth_token',
+            ];
+            if ($dom !== '') {
+                $opts['domain'] = $dom;
+            }
+            setcookie($name, '', $opts);
+        }
     }
 }
 

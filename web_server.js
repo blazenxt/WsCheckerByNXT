@@ -182,15 +182,33 @@ function startServer() {
         const cookies = parseCookies(req);
         return req.headers["x-auth-token"] || req.body?.token || req.query?.token || cookies.auth_token;
     }
-    function setAuthCookies(res, token, csrf) {
+    function cookieDomainAttr(req) {
+        const host = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').split(':')[0].trim().toLowerCase();
+        if (host === 'richxguyy.com' || host.endsWith('.richxguyy.com')) {
+            return '; Domain=.richxguyy.com';
+        }
+        return '';
+    }
+    function setAuthCookies(res, token, csrf, req) {
         const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+        const dom = cookieDomainAttr(req);
         res.setHeader('Set-Cookie', [
-            `auth_token=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${TOKEN_TTL_MS/1000}${secure}`,
-            `csrf_token=${encodeURIComponent(csrf)}; SameSite=Strict; Path=/; Max-Age=${TOKEN_TTL_MS/1000}${secure}`
+            `auth_token=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/${dom}; Max-Age=${TOKEN_TTL_MS/1000}${secure}`,
+            `csrf_token=${encodeURIComponent(csrf)}; SameSite=Lax; Path=/${dom}; Max-Age=${TOKEN_TTL_MS/1000}${secure}`
         ]);
     }
-    function clearAuthCookies(res) {
-        res.setHeader('Set-Cookie', ['auth_token=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0', 'csrf_token=; SameSite=Strict; Path=/; Max-Age=0']);
+    function clearAuthCookies(res, req) {
+        const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+        const dom = cookieDomainAttr(req);
+        const list = [
+            `auth_token=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`,
+            `csrf_token=; SameSite=Lax; Path=/; Max-Age=0${secure}`
+        ];
+        if (dom) {
+            list.push(`auth_token=; HttpOnly; SameSite=Lax; Path=/${dom}; Max-Age=0${secure}`);
+            list.push(`csrf_token=; SameSite=Lax; Path=/${dom}; Max-Age=0${secure}`);
+        }
+        res.setHeader('Set-Cookie', list);
     }
     function requireCsrf(req, res, next) {
         const original = req.originalUrl || req.url || "";
@@ -723,7 +741,7 @@ function startServer() {
         const sid = crypto.randomBytes(12).toString("base64url");
         const token = createToken(nUid, sid);
         const csrfToken = crypto.randomBytes(16).toString("base64url");
-        setAuthCookies(res, token, csrfToken);
+        setAuthCookies(res, token, csrfToken, req);
         const sessions = deviceSessions.get(nUid) || [];
         sessions.unshift({ sid, ip: req.ip || req.socket.remoteAddress, ua: req.headers['user-agent'] || 'Unknown', lastLogin: new Date().toISOString() });
         deviceSessions.set(nUid, sessions.slice(0, 10));
@@ -826,7 +844,7 @@ function startServer() {
         sessions.forEach(s => revokedSids.add(s.sid));
         deviceSessions.set(req.user.uid, []);
         persistDeviceSessions(req.user.uid);
-        clearAuthCookies(res);
+        clearAuthCookies(res, req);
         res.json({ ok:true });
     });
 
@@ -835,7 +853,7 @@ function startServer() {
         const arr = (deviceSessions.get(req.user.uid) || []).filter(s => s.sid !== req.user.sid);
         deviceSessions.set(req.user.uid, arr);
         persistDeviceSessions(req.user.uid);
-        clearAuthCookies(res); res.json({ ok:true });
+        clearAuthCookies(res, req); res.json({ ok:true });
     });
 
     app.get("/api/user/api-usage", requireAuth, (req, res) => {
@@ -1692,6 +1710,8 @@ function startServer() {
     });
     
     app.get("/api/public-status", (req, res) => {
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+        res.setHeader("Pragma", "no-cache");
         res.json(buildPublicStatusPayload());
     });
 

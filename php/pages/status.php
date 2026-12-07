@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
+
 $ctx = app_context();
 $pub = $ctx['publicStatus'] ?? [];
 $uStat = $ctx['userStatus'] ?? [];
@@ -137,11 +140,11 @@ if (is_hub_host() || is_status_host()) {
       <img src="<?= e(brand_logo_src($ctx['brand'])) ?>" alt="<?= e($statusBrandName) ?>" class="status-head-logo">
       <div>
         <h1 class="status-head-title"><?= e($statusBrandName) ?> Status</h1>
-        <div class="status-head-sub">Last checked <?= time_local($checkedAt, 'short-tz') ?></div>
+        <div class="status-head-sub">Last checked <time id="status-last-checked" class="local-dt" datetime="<?= e($checkedAt) ?>" data-fmt="short-tz"><?= e(gmdate('M j, H:i', strtotime($checkedAt))) ?></time> · <span id="status-sync-pill" class="muted">Live sync</span></div>
       </div>
     </div>
     <div class="status-head-actions">
-      <a href="<?= e($selfStatusPath) ?>" class="btn btn-secondary btn-sm"><?= icon('refresh') ?> Refresh</a>
+      <button type="button" id="status-refresh-btn" class="btn btn-secondary btn-sm" onclick="refreshStatusLive(true)"><?= icon('refresh') ?> Refresh</button>
       <?php if ($isAdmin): ?>
         <button type="button" class="btn btn-primary btn-sm" onclick="toggleIncDrawer()">Report Incident</button>
       <?php elseif ($isLoggedIn): ?>
@@ -212,15 +215,15 @@ if (is_hub_host() || is_status_host()) {
   <?php endif; ?>
 
   <!-- Heads-Up Banner Card (Arena Style) -->
-  <div class="arena-card arena-<?= e($overall) ?>" data-testid="heads-up">
+  <div id="heads-up-card" class="arena-card arena-<?= e($overall) ?>" data-testid="heads-up">
     <div class="arena-card-head">
       <div class="arena-card-head-title">
         <span class="arena-status-ic" style="display: inline-flex;"><?= icon($hero['icon']) ?></span>
-        <span><?= e($hero['headline']) ?></span>
+        <span id="heads-up-headline"><?= e($hero['headline']) ?></span>
       </div>
-      <span class="badge <?= e($hero['badge']) ?>"><?= e($hero['label']) ?></span>
+      <span id="heads-up-label" class="badge <?= e($hero['badge']) ?>"><?= e($hero['label']) ?></span>
     </div>
-    <div class="arena-card-body">
+    <div id="heads-up-body" class="arena-card-body">
       <?php if (!empty($activeIncidents)): ?>
         <div style="display: grid; gap: 12px;">
           <?php foreach ($activeIncidents as $ai):
@@ -259,28 +262,29 @@ if (is_hub_host() || is_status_host()) {
         <div class="arena-card-body">Status telemetry is temporarily unavailable.</div>
       <?php else: ?>
         <?php foreach ($components as $comp):
+          $cid = (string)($comp['id'] ?? 'comp');
           $cStatus = (string)($comp['status'] ?? 'operational');
           $cMeta = $statusMeta[$cStatus] ?? $statusMeta['operational'];
           $cDays = is_array($comp['days'] ?? null) ? $comp['days'] : [];
           $cPct = (string)($comp['uptimePct'] ?? '100.00');
           $trackedDays = (int)($comp['trackedDays'] ?? 0);
         ?>
-          <div class="comp-row">
+          <div class="comp-row" data-comp-id="<?= e($cid) ?>">
             <div class="comp-top">
               <div class="comp-name-wrap">
-                <span class="arena-status-ic" style="display: inline-flex; color: <?= $cStatus === 'operational' ? '#10b981' : ($cStatus === 'maintenance' ? '#3b82f6' : ($cStatus === 'full_outage' ? '#ef4444' : '#f59e0b')) ?>;">
+                <span class="arena-status-ic" id="comp-icon-<?= e($cid) ?>" style="display: inline-flex; color: <?= $cStatus === 'operational' ? '#10b981' : ($cStatus === 'maintenance' ? '#3b82f6' : ($cStatus === 'full_outage' ? '#ef4444' : '#f59e0b')) ?>;">
                   <?= icon($cMeta['icon']) ?>
                 </span>
                 <div>
                   <div class="comp-name"><?= e((string)($comp['name'] ?? 'Service')) ?></div>
                   <?php if (!empty($comp['description'])): ?>
-                    <div class="comp-desc"><?= e((string)$comp['description']) ?></div>
+                    <div class="comp-desc" id="comp-desc-<?= e($cid) ?>"><?= e((string)$comp['description']) ?></div>
                   <?php endif; ?>
                 </div>
               </div>
               <div class="comp-right">
-                <span class="badge <?= e($cMeta['badge']) ?>"><?= e($cMeta['label']) ?></span>
-                <span class="comp-uptime"><?= e($cPct) ?>% uptime</span>
+                <span id="comp-badge-<?= e($cid) ?>" class="badge <?= e($cMeta['badge']) ?>"><?= e($cMeta['label']) ?></span>
+                <span id="comp-uptime-<?= e($cid) ?>" class="comp-uptime"><?= e($cPct) ?>% uptime</span>
               </div>
             </div>
 
@@ -656,7 +660,66 @@ if (is_hub_host() || is_status_host()) {
     d.style.display = d.style.display === 'none' ? 'block' : 'none';
   };
 
+  window.refreshStatusLive = async function (manual) {
+    var pill = document.getElementById('status-sync-pill');
+    var btn = document.getElementById('status-refresh-btn');
+    if (manual && btn) btn.disabled = true;
+    if (pill) pill.textContent = 'Syncing...';
+    try {
+      var res = await fetch('/api/public-status?t=' + Date.now(), { cache: 'no-store' });
+      var data = await res.json();
+      if (!data || !data.ok) throw new Error('Invalid status');
+
+      var timeEl = document.getElementById('status-last-checked');
+      if (timeEl && data.checkedAt) {
+        timeEl.setAttribute('datetime', data.checkedAt);
+        if (window.hydrateLocalTimes) window.hydrateLocalTimes(timeEl.parentNode);
+      }
+
+      var overall = (data.maintenance && data.status === 'operational') ? 'maintenance' : (data.status || 'operational');
+      var metaMap = {
+        operational: { headline: "We're fully operational", body: "We're not aware of any issues affecting our systems.", label: 'Operational', badge: 'badge-success' },
+        maintenance: { headline: 'Scheduled maintenance active', body: 'Systems are currently in a scheduled maintenance window. Core checks will resume automatically once complete.', label: 'Maintenance', badge: 'badge-info' },
+        degraded_performance: { headline: 'Degraded performance detected', body: 'One or more platform components are operating in degraded state or awaiting execution nodes.', label: 'Degraded', badge: 'badge-warning' },
+        partial_outage: { headline: 'Partial system outage', body: 'Some verification subsystems are experiencing interruptions.', label: 'Partial Outage', badge: 'badge-warning' },
+        full_outage: { headline: 'Major service outage', body: 'Core services are currently disrupted. Our team is investigating.', label: 'Major Outage', badge: 'badge-danger' }
+      };
+      var m = metaMap[overall] || metaMap.operational;
+      var card = document.getElementById('heads-up-card');
+      if (card) card.className = 'arena-card arena-' + overall;
+      var hl = document.getElementById('heads-up-headline');
+      if (hl) hl.textContent = m.headline;
+      var lb = document.getElementById('heads-up-label');
+      if (lb) { lb.className = 'badge ' + m.badge; lb.textContent = m.label; }
+      var bd = document.getElementById('heads-up-body');
+      if (bd && (!data.activeIncidents || !data.activeIncidents.length)) bd.textContent = m.body;
+
+      (data.components || []).forEach(function (comp) {
+        var cSt = comp.status || 'operational';
+        var cMeta = metaMap[cSt] || metaMap.operational;
+        var bEl = document.getElementById('comp-badge-' + comp.id);
+        if (bEl) { bEl.className = 'badge ' + cMeta.badge; bEl.textContent = cMeta.label; }
+        var uEl = document.getElementById('comp-uptime-' + comp.id);
+        if (uEl && comp.uptimePct) uEl.textContent = comp.uptimePct + '% uptime';
+        var dEl = document.getElementById('comp-desc-' + comp.id);
+        if (dEl && comp.description) dEl.textContent = comp.description;
+      });
+      if (pill) pill.textContent = 'Live sync';
+      if (manual && window.toast) window.toast('Status synchronized', 'success');
+    } catch (_) {
+      if (pill) pill.textContent = 'Sync retry';
+      if (manual) location.replace('/?_=' + Date.now());
+    } finally {
+      if (manual && btn) btn.disabled = false;
+    }
+  };
+
   renderCalendar();
+  refreshStatusLive(false);
+  setInterval(function () { if (document.visibilityState === 'visible') refreshStatusLive(false); }, 15000);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') refreshStatusLive(false);
+  });
 })();
 </script>
 <?php

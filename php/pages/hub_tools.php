@@ -54,11 +54,11 @@ render_hub_start('Checkers Directory', $ctx, '/tools');
         </tr>
         <tr>
           <td><strong>TG Checker</strong></td>
-          <td class="mono small">Telegram Handles / Phones</td>
-          <td class="small">Queue-isolated batch username &amp; account resolver</td>
-          <td class="small">Planned shared <span class="mono">/api/v1/*</span> gateway</td>
-          <td><span class="badge badge-info">In Roadmap</span></td>
-          <td class="num-col muted small">Planned</td>
+          <td class="mono small">Telegram Handles / Invites</td>
+          <td class="small">Real-time username, bot, channel, group &amp; <span class="mono">t.me/+invite</span> resolver</td>
+          <td class="small">JSON (<span class="mono">/api/v1/tg/check</span>, <span class="mono">/batch-check</span>) &amp; CSV export</td>
+          <td><span class="badge badge-success">Live</span></td>
+          <td class="num-col"><a href="/tg-checker" class="btn btn-secondary btn-sm">Open</a></td>
         </tr>
         <tr>
           <td><strong>Email &amp; MX Verifier</strong></td>
@@ -95,14 +95,14 @@ render_hub_start('Checkers Directory', $ctx, '/tools');
       <p class="small muted" style="margin: 0;">Standalone WhatsApp workspace moved to <span class="mono">ws-checker.richxguyy.com</span> with Hub overview on <span class="mono">richxguyy.com</span>.</p>
     </div>
     <div style="padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2);">
-      <div class="badge" style="margin-bottom: 8px;">Phase 2 · Planned</div>
-      <h3 class="card-title" style="margin-bottom: 6px;">Network &amp; Email Engines</h3>
-      <p class="small muted" style="margin: 0;">Standalone E.164 Normalizer and Email MX/SMTP checker sharing existing PRO/VIP plan tiers.</p>
+      <div class="badge badge-info" style="margin-bottom: 8px;">Phase 2 · Live</div>
+      <h3 class="card-title" style="margin-bottom: 6px;">TG Checker Engine</h3>
+      <p class="small muted" style="margin: 0;">Real-time Telegram <span class="mono">@username</span>, bot, channel &amp; <span class="mono">t.me/+invite</span> verifier live at <span class="mono">tg-checker.richxguyy.com</span> and <span class="mono">/tg-checker</span>.</p>
     </div>
     <div style="padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2);">
       <div class="badge" style="margin-bottom: 8px;">Phase 3 · Planned</div>
-      <h3 class="card-title" style="margin-bottom: 6px;">TG Checker Sub-Module</h3>
-      <p class="small muted" style="margin: 0;">Multi-node Telegram username and handle lookup under unified webhook callbacks and ticket desk.</p>
+      <h3 class="card-title" style="margin-bottom: 6px;">Network &amp; Email Engines</h3>
+      <p class="small muted" style="margin: 0;">Standalone E.164 Normalizer and Email MX/SMTP checker sharing existing PRO/VIP plan tiers.</p>
     </div>
   </div>
 </div>

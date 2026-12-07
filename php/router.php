@@ -58,6 +58,8 @@ $routes = [
     '/logout'              => __DIR__ . '/pages/logout.php',
     '/dashboard'           => __DIR__ . '/pages/dashboard.php',
     '/checker'             => __DIR__ . '/pages/checker.php',
+    '/tg-checker'          => __DIR__ . '/pages/tg_checker.php',
+    '/tools/tg-checker'    => __DIR__ . '/pages/tg_checker.php',
     '/sessions'            => __DIR__ . '/pages/sessions.php',
     '/history'             => __DIR__ . '/pages/history.php',
     '/lists'               => __DIR__ . '/pages/lists.php',
@@ -82,5 +84,5 @@ if (!isset($routes[$path])) {
     render_http_error(404, 'Page Not Found', 'The requested page does not exist.');
 }
 
-$activeRoute = str_starts_with($path, '/admin-user') ? '/admin' : ($path === '/register' ? '/signup' : $path);
+$activeRoute = str_starts_with($path, '/admin-user') ? '/admin' : ($path === '/register' ? '/signup' : ($path === '/tools/tg-checker' ? '/tg-checker' : $path));
 require $routes[$path];

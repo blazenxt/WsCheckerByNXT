@@ -77,7 +77,7 @@ function render_head(string $title, array $brand): void
     $accent = sanitize_hex_color($brand['primaryColor'] ?? '#16a34a', '#16a34a');
     $appName = (string)($brand['appName'] ?? 'WS CHECKER');
     $csrf = csrf_token();
-    $ver = '202612081';
+    $ver = '202612082';
     ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
@@ -88,8 +88,8 @@ function render_head(string $title, array $brand): void
   <meta name="theme-color" content="#0b0e13">
   <title><?= e($title) ?> — <?= e($appName) ?></title>
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/png" href="/assets/favicon-64.png">
-  <link rel="apple-touch-icon" href="/assets/icon-180.png">
+  <link rel="icon" type="image/png" href="/assets/favicon-64.png?v=<?= e($ver) ?>">
+  <link rel="apple-touch-icon" href="/assets/icon-180.png?v=<?= e($ver) ?>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -115,7 +115,7 @@ function brand_logo_src(array $brand): string
     if (str_starts_with($logo, 'data:image/') || str_starts_with($logo, 'https://') || str_starts_with($logo, 'http://') || str_starts_with($logo, '/')) {
         return $logo;
     }
-    return '/assets/logo.png';
+    return '/assets/logo.png?v=202612082';
 }
 
 function render_public_start(string $title, array $ctx, string $activePath = '/'): void
@@ -171,7 +171,7 @@ function render_public_end(array $ctx): void
     </div>
   </footer>
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/php-assets/app.js?v=202612077"></script>
+  <script src="/php-assets/app.js?v=202612082"></script>
 </body>
 </html>
 <?php
@@ -198,6 +198,7 @@ function render_hub_start(string $title, array $ctx, string $activePath = '/'): 
         <a href="/" class="pub-nav-link <?= $activePath === '/' ? 'active' : '' ?>">Overview</a>
         <a href="/tools" class="pub-nav-link <?= $activePath === '/tools' ? 'active' : '' ?>">All Checkers</a>
         <a href="/tools/ws-checker" class="pub-nav-link <?= $activePath === '/tools/ws-checker' ? 'active' : '' ?>">WS Checker</a>
+        <a href="/tg-checker" class="pub-nav-link <?= $activePath === '/tg-checker' ? 'active' : '' ?>">TG Checker</a>
         <a href="/api-hub" class="pub-nav-link <?= $activePath === '/api-hub' ? 'active' : '' ?>">API Hub</a>
         <a href="/status" class="pub-nav-link <?= $activePath === '/status' ? 'active' : '' ?>">Status</a>
         <button type="button" class="icon-btn" onclick="toggleTheme()" title="Toggle color theme" aria-label="Toggle theme"><?= icon('sun') ?></button>
@@ -209,6 +210,7 @@ function render_hub_start(string $title, array $ctx, string $activePath = '/'): 
       <a href="/" class="<?= $activePath === '/' ? 'active' : '' ?>">Overview</a>
       <a href="/tools" class="<?= $activePath === '/tools' ? 'active' : '' ?>">All Checkers</a>
       <a href="/tools/ws-checker" class="<?= $activePath === '/tools/ws-checker' ? 'active' : '' ?>">WS Checker</a>
+      <a href="/tg-checker" class="<?= $activePath === '/tg-checker' ? 'active' : '' ?>">TG Checker</a>
       <a href="/api-hub" class="<?= $activePath === '/api-hub' ? 'active' : '' ?>">API Hub</a>
       <a href="/status" class="<?= $activePath === '/status' ? 'active' : '' ?>">System Status</a>
       <a href="<?= e($wsUrl) ?>" style="color: var(--accent-fg); font-weight: 600;">Launch WS Checker &rarr;</a>
@@ -232,6 +234,7 @@ function render_hub_end(array $ctx): void
       <div class="footer-links">
         <a href="/tools">All Checkers</a>
         <a href="/tools/ws-checker">WS Checker</a>
+        <a href="/tg-checker">TG Checker</a>
         <a href="/api-hub">API Hub</a>
         <a href="<?= e($wsUrl) ?>">Workspace</a>
         <a href="/status">Status</a>
@@ -243,7 +246,7 @@ function render_hub_end(array $ctx): void
     </div>
   </footer>
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/php-assets/app.js?v=202612077"></script>
+  <script src="/php-assets/app.js?v=202612082"></script>
 </body>
 </html>
 <?php
@@ -298,9 +301,10 @@ function render_app_start(string $title, string $activePath, array $ctx): void
 
     $navGroups = [
         'Workspace' => [
-            ['/dashboard', 'Dashboard', 'dashboard'],
-            ['/checker',   'Number Checker', 'search'],
-            ['/sessions',  'WhatsApp Nodes', 'wifi'],
+            ['/dashboard',  'Dashboard', 'dashboard'],
+            ['/checker',    'WA Checker', 'search'],
+            ['/tg-checker', 'TG Checker', 'send'],
+            ['/sessions',   'WhatsApp Nodes', 'wifi'],
             ['/lists',     'Saved Lists', 'list'],
             ['/history',   'Scan History', 'history'],
         ],
@@ -445,9 +449,9 @@ function render_app_end(array $ctx, array $scripts = []): void
   </div>
 
   <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
-  <script src="/php-assets/app.js?v=202612077"></script>
+  <script src="/php-assets/app.js?v=202612082"></script>
   <?php foreach ($scripts as $src): ?>
-    <script src="<?= e($src) ?>?v=202612077"></script>
+    <script src="<?= e($src) ?>?v=202612082"></script>
   <?php endforeach; ?>
 </body>
 </html>

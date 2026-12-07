@@ -11,59 +11,198 @@ $wsUrl = ws_checker_origin();
 render_hub_start('Checkers & Verification Suite', $ctx, '/');
 ?>
 
-<section class="hero-split">
-  <div>
-    <div class="hero-eyebrow">
-      <span class="status-dot <?= ($overall === 'operational' && !$maint) ? 'online' : 'warn' ?>"></span>
-      <?= $maint ? 'Scheduled Maintenance Active' : ($overall === 'operational' ? 'Hub Infrastructure Operational' : 'Degraded Service Notice') ?>
-    </div>
-    <h1 class="hero-h1">Unified Verification Hub for High-Speed Checkers &amp; APIs.</h1>
-    <p class="hero-lead">
-      RichxGuyy Checkers Hub brings messaging, network, and account intelligence engines together under isolated per-user workspaces, non-sequential 8-digit UID identities, and standardized <span class="mono">BLAZE-</span> REST API keys.
-    </p>
-    <div style="display: flex; gap: 12px; flex-wrap: wrap;">
-      <a href="<?= e($wsUrl) ?>" class="btn btn-primary"><?= icon('search') ?> Launch WS Checker</a>
-      <a href="/tools" class="btn btn-secondary">Explore Suite Directory</a>
-      <a href="/api-hub" class="btn btn-ghost"><?= icon('code') ?> Developer API Hub</a>
-      <a href="/status" class="btn btn-ghost"><?= icon('activity') ?> Live Status</a>
-    </div>
-  </div>
-
-  <div class="card">
-    <div class="card-header">
-      <div>
-        <h2 class="card-title">Live Infrastructure Telemetry</h2>
-        <p class="card-subtitle">Real-time health synced across Hub &amp; WS Checker engines</p>
+<!-- Flagship Startup Hero -->
+<section class="hub-hero-shell">
+  <div class="hub-hero-grid">
+    <div>
+      <div class="hub-emblem-row">
+        <span class="hub-emblem-wrap">
+          <img src="/assets/logo.svg?v=202612082" alt="RichxGuyy Brand Emblem" width="34" height="34">
+        </span>
+        <div class="hero-eyebrow" style="margin-bottom: 0;">
+          <span class="status-dot <?= ($overall === 'operational' && !$maint) ? 'online' : 'warn' ?>"></span>
+          <?= $maint ? 'Scheduled Maintenance Active' : ($overall === 'operational' ? 'All Checkers Operational' : 'Degraded Service Notice') ?>
+        </div>
       </div>
-      <a href="/status" class="badge <?= ($overall === 'operational' && !$maint) ? 'badge-success' : 'badge-warning' ?>" style="text-decoration: none;">
-        <?= $maint ? 'Maintenance' : ucfirst(str_replace('_', ' ', $overall)) ?>
-      </a>
+
+      <h1 class="hero-h1">Verification Intelligence Built for Scale.</h1>
+      <p class="hero-lead">
+        <strong>RichxGuyy Checkers Hub</strong> unifies multi-protocol account verification across WhatsApp and Telegram inside isolated workspaces, 8-digit non-sequential UIDs, and standardized <span class="mono">BLAZE-</span> REST APIs.
+      </p>
+
+      <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+        <a href="<?= e($wsUrl) ?>" class="btn btn-primary"><?= icon('search') ?> Launch WS Checker</a>
+        <a href="/tg-checker" class="btn btn-secondary"><?= icon('send') ?> Open TG Checker</a>
+        <a href="/api-hub" class="btn btn-ghost"><?= icon('code') ?> Developer API</a>
+      </div>
+
+      <div class="hub-kpi-strip">
+        <div class="hub-kpi-item">
+          <div class="hub-kpi-val">2 Engines Live</div>
+          <div class="hub-kpi-lbl">WS Checker &amp; TG Checker</div>
+        </div>
+        <div class="hub-kpi-item">
+          <div class="hub-kpi-val mono">600 req/m</div>
+          <div class="hub-kpi-lbl">API Rate Ceiling</div>
+        </div>
+        <div class="hub-kpi-item">
+          <div class="hub-kpi-val mono">BLAZE-</div>
+          <div class="hub-kpi-lbl">Unified Key Format</div>
+        </div>
+        <div class="hub-kpi-item">
+          <div class="hub-kpi-val">Strict UID</div>
+          <div class="hub-kpi-lbl">Private Node Isolation</div>
+        </div>
+      </div>
     </div>
 
-    <div class="crm-kv-list">
-      <?php foreach ($components as $comp):
-        $cst = (string)($comp['status'] ?? 'operational');
-      ?>
-        <div class="crm-kv-row">
-          <div>
-            <div style="font-weight: 600; color: var(--text);"><?= e((string)($comp['name'] ?? 'Service')) ?></div>
-            <div class="small muted"><?= e((string)($comp['description'] ?? '')) ?></div>
+    <!-- Interactive Live Engine Console Preview -->
+    <div class="hub-console">
+      <div class="hub-console-bar">
+        <div class="hub-console-tabs" role="tablist" aria-label="Engine preview tabs">
+          <button type="button" class="hub-console-tab active" onclick="switchHeroPreview('ws', this)">WS Checker</button>
+          <button type="button" class="hub-console-tab" onclick="switchHeroPreview('tg', this)">TG Checker</button>
+          <button type="button" class="hub-console-tab" onclick="switchHeroPreview('health', this)">Live Health</button>
+        </div>
+        <a href="/status" class="badge <?= ($overall === 'operational' && !$maint) ? 'badge-success' : 'badge-warning' ?>" style="text-decoration: none;">
+          <?= $maint ? 'Maintenance' : ucfirst(str_replace('_', ' ', $overall)) ?>
+        </a>
+      </div>
+
+      <div class="hub-console-body">
+        <div id="hero-pane-ws">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <span class="mono small muted">GET ws-checker.richxguyy.com/api/v1/check</span>
+            <span class="badge badge-success">Baileys MD</span>
           </div>
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span class="mono small muted"><?= e((string)($comp['uptimePct'] ?? '100.00')) ?>%</span>
-            <span class="badge <?= $cst === 'operational' ? 'badge-success' : 'badge-warning' ?>">
-              <?= $cst === 'operational' ? 'Operational' : ucfirst(str_replace('_', ' ', $cst)) ?>
-            </span>
+          <pre class="code-block" style="margin: 0;">{
+  "ok": true,
+  "number": "919876543210",
+  "exists": true,
+  "isBusiness": true,
+  "category": "Shopping &amp; Retail",
+  "about": "Verified Business Profile",
+  "dp": "https://pps.whatsapp.net/..."
+}</pre>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px; gap: 10px; flex-wrap: wrap;">
+            <span class="small muted">Supports private linked nodes &amp; opt-in shared pool</span>
+            <a href="<?= e($wsUrl) ?>" class="btn btn-primary btn-sm">Open Workspace &rarr;</a>
           </div>
         </div>
-      <?php endforeach; ?>
-      <div class="crm-kv-row">
-        <span class="crm-kv-key">Dedicated WS Checker Host</span>
-        <span class="crm-kv-val mono"><a href="<?= e($wsUrl) ?>"><?= e(str_replace(['https://', 'http://'], '', $wsUrl)) ?></a></span>
+
+        <div id="hero-pane-tg" class="hidden">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <span class="mono small muted">GET /api/v1/tg/check?target=@telegram</span>
+            <span class="badge badge-info">TG Engine</span>
+          </div>
+          <pre class="code-block" style="margin: 0;">{
+  "ok": true,
+  "target": "@telegram",
+  "status": "registered",
+  "exists": true,
+  "entityType": "Channel",
+  "title": "Telegram News",
+  "verified": true
+}</pre>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px; gap: 10px; flex-wrap: wrap;">
+            <span class="small muted">Test handles, bots, channels &amp; t.me/+invite links</span>
+            <a href="/tg-checker" class="btn btn-primary btn-sm">Try TG Checker &rarr;</a>
+          </div>
+        </div>
+
+        <div id="hero-pane-health" class="hidden">
+          <div class="crm-kv-list">
+            <?php foreach ($components as $comp):
+              $cst = (string)($comp['status'] ?? 'operational');
+            ?>
+              <div class="crm-kv-row">
+                <div>
+                  <div style="font-weight: 600; color: var(--text); font-size: 13px;"><?= e((string)($comp['name'] ?? 'Service')) ?></div>
+                  <div class="small muted"><?= e((string)($comp['description'] ?? '')) ?></div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <span class="mono small muted"><?= e((string)($comp['uptimePct'] ?? '100.00')) ?>%</span>
+                  <span class="badge <?= $cst === 'operational' ? 'badge-success' : 'badge-warning' ?>">
+                    <?= $cst === 'operational' ? 'Operational' : ucfirst(str_replace('_', ' ', $cst)) ?>
+                  </span>
+                </div>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        </div>
       </div>
-      <div class="crm-kv-row">
-        <span class="crm-kv-key">API Token Standard</span>
-        <span class="crm-kv-val mono">BLAZE-&lt;32 hex&gt;</span>
+    </div>
+  </div>
+</section>
+
+<!-- Flagship Live Engines Spotlight -->
+<section class="hub-section">
+  <div class="hub-section-head">
+    <div>
+      <h2 class="hub-section-title">Flagship Production Checkers</h2>
+      <p class="hub-section-sub">Deploy-isolated verification modules sharing one RichxGuyy UID &amp; API identity.</p>
+    </div>
+    <a href="/tools" class="btn btn-ghost btn-sm">View Full Matrix &rarr;</a>
+  </div>
+
+  <div class="hub-featured-row">
+    <!-- Flagship 1: WS Checker -->
+    <div class="hub-featured-card">
+      <div>
+        <div class="hub-tool-top">
+          <div style="display: flex; align-items: center; gap: 14px;">
+            <span class="hub-logo-box">
+              <img src="/assets/ws-logo.svg?v=202612082" alt="WS Checker" width="38" height="38">
+            </span>
+            <div>
+              <h3 class="card-title" style="font-size: 17px;">WS Checker</h3>
+              <div class="small mono muted">ws-checker.richxguyy.com</div>
+            </div>
+          </div>
+          <span class="badge badge-success">Live Engine</span>
+        </div>
+        <p class="small muted" style="margin: 12px 0 0; line-height: 1.55;">
+          High-throughput WhatsApp verification powered by Baileys MD nodes. Detect live registration, Business accounts, categories, About text, and display pictures with checkpointed resume.
+        </p>
+        <ul class="hub-tool-list">
+          <li>Private per-UID WhatsApp node pairing &amp; optional public fallback pool</li>
+          <li>Instant single lookup + queued bulk CSV/TXT scans with Saved Lists</li>
+          <li>Authenticated <span class="mono">/api/v1/check</span> &amp; <span class="mono">/batch-check</span> + webhook callbacks</li>
+        </ul>
+      </div>
+      <div class="hub-tool-foot">
+        <a href="<?= e($wsUrl) ?>" class="btn btn-primary btn-sm">Launch WS Checker &rarr;</a>
+        <a href="/tools/ws-checker" class="btn btn-secondary btn-sm">Architecture Specs</a>
+      </div>
+    </div>
+
+    <!-- Flagship 2: TG Checker -->
+    <div class="hub-featured-card">
+      <div>
+        <div class="hub-tool-top">
+          <div style="display: flex; align-items: center; gap: 14px;">
+            <span class="hub-logo-box">
+              <img src="/assets/tg-logo.svg?v=202612082" alt="TG Checker" width="38" height="38">
+            </span>
+            <div>
+              <h3 class="card-title" style="font-size: 17px;">TG Checker</h3>
+              <div class="small mono muted">tg-checker.richxguyy.com</div>
+            </div>
+          </div>
+          <span class="badge badge-success">Live Engine</span>
+        </div>
+        <p class="small muted" style="margin: 12px 0 0; line-height: 1.55;">
+          Real-time Telegram verifier for <span class="mono">@usernames</span>, public channels, groups, bots, and <span class="mono">t.me/+invite</span> links — classifying availability, verified status, and member counts instantly.
+        </p>
+        <ul class="hub-tool-list">
+          <li>Public single lookup tool + signed-in bulk batch scanner (up to 250 / run)</li>
+          <li>Instant entity classification: User, Bot, Channel, Group, Invite Link</li>
+          <li>Live <span class="mono">/api/v1/tg/check</span> &amp; <span class="mono">/batch-check</span> + clean CSV export</li>
+        </ul>
+      </div>
+      <div class="hub-tool-foot">
+        <a href="/tg-checker" class="btn btn-primary btn-sm">Open TG Checker &rarr;</a>
+        <a href="/api-hub#tg" class="btn btn-secondary btn-sm">TG API Reference</a>
       </div>
     </div>
   </div>
@@ -73,8 +212,8 @@ render_hub_start('Checkers & Verification Suite', $ctx, '/');
 <section class="hub-section" id="suite">
   <div class="hub-section-head">
     <div>
-      <h2 class="hub-section-title">Checkers Suite &amp; Modules</h2>
-      <p class="hub-section-sub">Live production engines alongside upcoming modules built for unified workspace billing.</p>
+      <h2 class="hub-section-title">Complete Hub Suite &amp; Roadmap</h2>
+      <p class="hub-section-sub">Filter live production checkers, infrastructure modules, and upcoming releases.</p>
     </div>
     <div class="hub-filter-bar" role="group" aria-label="Filter checkers">
       <button type="button" class="hub-filter-pill active" onclick="filterHubTools('all', this)">All Modules (6)</button>
@@ -86,7 +225,6 @@ render_hub_start('Checkers & Verification Suite', $ctx, '/');
   </div>
 
   <div class="hub-suite-grid">
-    <!-- 1. WS Checker -->
     <article class="card hub-tool-card" data-cats="live messaging">
       <div>
         <div class="hub-tool-top">
@@ -99,234 +237,203 @@ render_hub_start('Checkers & Verification Suite', $ctx, '/');
           </div>
           <span class="badge badge-success">Live</span>
         </div>
-        <ul class="hub-tool-list">
-          <li>Bulk <span class="mono">.txt</span> / <span class="mono">.csv</span> &amp; single WhatsApp existence lookup</li>
-          <li>Business profile, category, About status &amp; avatar extraction</li>
-          <li>Strict per-account Baileys 8-digit pairing nodes &amp; resume checkpoints</li>
-          <li>Live REST API (<span class="mono">/api/v1/check</span>, <span class="mono">/batch-check</span>) + signed webhooks</li>
-        </ul>
+        <p class="small muted" style="margin: 12px 0 0;">Baileys MD WhatsApp registration, business category, bio, and DP lookup engine.</p>
       </div>
       <div class="hub-tool-foot">
-        <a href="<?= e($wsUrl) ?>" class="btn btn-primary btn-sm">Launch Workspace</a>
-        <a href="/tools/ws-checker" class="btn btn-ghost btn-sm">Full Specs</a>
+        <a href="<?= e($wsUrl) ?>" class="btn btn-primary btn-sm">Launch</a>
+        <a href="/tools/ws-checker" class="btn btn-secondary btn-sm">Specs</a>
       </div>
     </article>
 
-    <!-- 2. Proxy Pool Verifier -->
+    <article class="card hub-tool-card" data-cats="live messaging">
+      <div>
+        <div class="hub-tool-top">
+          <div style="display: flex; gap: 12px; align-items: center;">
+            <span class="hub-tool-ic"><?= icon('send') ?></span>
+            <div>
+              <h3 class="card-title">TG Checker</h3>
+              <div class="small mono muted">tg-checker.richxguyy.com</div>
+            </div>
+          </div>
+          <span class="badge badge-success">Live</span>
+        </div>
+        <p class="small muted" style="margin: 12px 0 0;">Telegram handle, bot, channel, group, and invite link status checker with CSV export.</p>
+      </div>
+      <div class="hub-tool-foot">
+        <a href="/tg-checker" class="btn btn-primary btn-sm">Open Tool</a>
+        <a href="/api-hub#tg" class="btn btn-secondary btn-sm">API</a>
+      </div>
+    </article>
+
     <article class="card hub-tool-card" data-cats="live infra">
       <div>
         <div class="hub-tool-top">
           <div style="display: flex; gap: 12px; align-items: center;">
             <span class="hub-tool-ic"><?= icon('globe') ?></span>
             <div>
-              <h3 class="card-title">Proxy Verifier &amp; Pool</h3>
-              <div class="small mono muted">HTTP / HTTPS / SOCKS5</div>
-            </div>
-          </div>
-          <span class="badge badge-success">Active Sub-Module</span>
-        </div>
-        <ul class="hub-tool-list">
-          <li>Real-time connectivity, TLS &amp; round-trip latency probing</li>
-          <li>Per-session proxy binding for safer distributed WhatsApp checks</li>
-          <li>Automatic dead-proxy failover &amp; rotation controls</li>
-          <li>Zero credential leakage in public telemetry routes</li>
-        </ul>
-      </div>
-      <div class="hub-tool-foot">
-        <a href="<?= e($wsUrl . '/sessions') ?>" class="btn btn-secondary btn-sm">Configure Nodes</a>
-        <a href="/tools" class="btn btn-ghost btn-sm">Module Matrix</a>
-      </div>
-    </article>
-
-    <!-- 3. Hub REST API & Webhook Gateway -->
-    <article class="card hub-tool-card" data-cats="live infra">
-      <div>
-        <div class="hub-tool-top">
-          <div style="display: flex; gap: 12px; align-items: center;">
-            <span class="hub-tool-ic"><?= icon('key') ?></span>
-            <div>
-              <h3 class="card-title">Developer API Gateway</h3>
-              <div class="small mono muted">BLAZE-&lt;32 Hex&gt; Standard</div>
+              <h3 class="card-title">Proxy Pool Verifier</h3>
+              <div class="small mono muted">HTTP · SOCKS5</div>
             </div>
           </div>
           <span class="badge badge-success">Live</span>
         </div>
-        <ul class="hub-tool-list">
-          <li>Primary key + optional 7-day / 30-day expiring secondary API keys</li>
-          <li>Interactive request builder &amp; curl/Node/Python snippets</li>
-          <li>Asynchronous webhook completion events with private-IP SSRF guard</li>
-          <li>Shared ticket desk &amp; usage tracking per 8-digit UID</li>
-        </ul>
+        <p class="small muted" style="margin: 12px 0 0;">Admin-managed residential and datacenter proxy health verifier wired into WS nodes.</p>
       </div>
       <div class="hub-tool-foot">
-        <a href="/api-hub" class="btn btn-secondary btn-sm">Read API Docs</a>
-        <a href="<?= e($wsUrl . '/docs') ?>" class="btn btn-ghost btn-sm">Interactive Explorer</a>
+        <a href="<?= e($wsUrl . '/sessions') ?>" class="btn btn-secondary btn-sm">Node Console</a>
       </div>
     </article>
 
-    <!-- 4. TG Checker -->
-    <article class="card hub-tool-card" data-cats="messaging roadmap">
+    <article class="card hub-tool-card" data-cats="live infra">
       <div>
         <div class="hub-tool-top">
           <div style="display: flex; gap: 12px; align-items: center;">
-            <span class="hub-tool-ic"><?= icon('chat') ?></span>
+            <span class="hub-tool-ic"><?= icon('code') ?></span>
             <div>
-              <h3 class="card-title">TG Checker</h3>
-              <div class="small mono muted">Planned Sub-Domain Module</div>
+              <h3 class="card-title">Developer API Gateway</h3>
+              <div class="small mono muted">REST · Webhooks</div>
             </div>
           </div>
-          <span class="badge badge-info">In Roadmap</span>
+          <span class="badge badge-success">Live</span>
         </div>
-        <ul class="hub-tool-list">
-          <li>Username availability &amp; public channel/group handle resolution</li>
-          <li>Privacy-safe phone lookup integrated into Hub batch queues</li>
-          <li>Shared 8-digit account balance, tickets &amp; <span class="mono">BLAZE-</span> API keys</li>
-        </ul>
+        <p class="small muted" style="margin: 12px 0 0;">JSON endpoints under <span class="mono">/api/v1/*</span> with <span class="mono">BLAZE-</span> bearer keys and SSRF-safe webhooks.</p>
       </div>
       <div class="hub-tool-foot">
-        <a href="/tools#roadmap" class="btn btn-ghost btn-sm">View Roadmap Specs</a>
+        <a href="/api-hub" class="btn btn-secondary btn-sm">API Reference</a>
+        <a href="<?= e($wsUrl . '/docs') ?>" class="btn btn-ghost btn-sm">Explorer</a>
       </div>
     </article>
 
-    <!-- 5. Email & MX Verifier -->
-    <article class="card hub-tool-card" data-cats="infra roadmap">
+    <article class="card hub-tool-card" data-cats="roadmap infra">
       <div>
         <div class="hub-tool-top">
           <div style="display: flex; gap: 12px; align-items: center;">
-            <span class="hub-tool-ic"><?= icon('shield') ?></span>
+            <span class="hub-tool-ic"><?= icon('mail') ?></span>
             <div>
               <h3 class="card-title">Email &amp; MX Verifier</h3>
-              <div class="small mono muted">SMTP / Disposable Intelligence</div>
+              <div class="small mono muted">DNS · SMTP</div>
             </div>
           </div>
           <span class="badge badge-info">In Roadmap</span>
         </div>
-        <ul class="hub-tool-list">
-          <li>RFC syntax normalization &amp; disposable domain blacklist checks</li>
-          <li>Live DNS MX record inspection &amp; catch-all/SMTP probing</li>
-          <li>Bulk CSV export &amp; unified Hub REST integration</li>
-        </ul>
+        <p class="small muted" style="margin: 12px 0 0;">Disposable domain detection, MX resolution, and SMTP deliverability scoring.</p>
       </div>
       <div class="hub-tool-foot">
-        <a href="/tools#roadmap" class="btn btn-ghost btn-sm">View Roadmap Specs</a>
+        <a href="/tools#roadmap" class="btn btn-ghost btn-sm">View Roadmap</a>
       </div>
     </article>
 
-    <!-- 6. Carrier & E.164 Sanitizer -->
-    <article class="card hub-tool-card" data-cats="messaging infra roadmap">
+    <article class="card hub-tool-card" data-cats="roadmap infra">
       <div>
         <div class="hub-tool-top">
           <div style="display: flex; gap: 12px; align-items: center;">
             <span class="hub-tool-ic"><?= icon('list') ?></span>
             <div>
-              <h3 class="card-title">E.164 List Sanitizer</h3>
-              <div class="small mono muted">Country &amp; Carrier Formatting</div>
+              <h3 class="card-title">E.164 Number Normalizer</h3>
+              <div class="small mono muted">ISO · Dedupe</div>
             </div>
           </div>
           <span class="badge badge-info">In Roadmap</span>
         </div>
-        <ul class="hub-tool-list">
-          <li>Standalone pre-check pipeline before running WA/TG batches</li>
-          <li>Country prefix auto-repair, deduplication &amp; invalid strip</li>
-          <li>Feeds cleanly into Saved Lists inside WS Checker</li>
-        </ul>
+        <p class="small muted" style="margin: 12px 0 0;">Clean country-code stripping, prefix validation, and deduplication directly into Saved Lists.</p>
       </div>
       <div class="hub-tool-foot">
-        <a href="/tools#roadmap" class="btn btn-ghost btn-sm">View Roadmap Specs</a>
+        <a href="/tools#roadmap" class="btn btn-ghost btn-sm">View Roadmap</a>
       </div>
     </article>
   </div>
 </section>
 
-<!-- Architecture & Security Pillars -->
+<!-- Engineering Architecture Pillars -->
 <section class="hub-section">
   <div class="hub-section-head">
     <div>
-      <h2 class="hub-section-title">Engineering &amp; Isolation Architecture</h2>
-      <p class="hub-section-sub">Every module inside the RichxGuyy Hub adheres to strict tenant privacy and durability rules.</p>
+      <h2 class="hub-section-title">Startup Core Architecture</h2>
+      <p class="hub-section-sub">Consistent security and operational standards shared across every module we ship.</p>
     </div>
   </div>
 
   <div class="hub-pillars">
     <div class="card">
-      <div class="hub-tool-ic" style="margin-bottom: 12px;"><?= icon('lock') ?></div>
-      <h3 class="card-title" style="margin-bottom: 6px;">Strict User Isolation</h3>
-      <p class="small muted" style="margin: 0; line-height: 1.55;">
-        Paired WhatsApp nodes, saved target lists, scan history, webhook delivery logs, and support tickets are scoped exclusively to the owning user account.
-      </p>
-    </div>
-    <div class="card">
-      <div class="hub-tool-ic" style="margin-bottom: 12px;"><?= icon('layers') ?></div>
-      <h3 class="card-title" style="margin-bottom: 6px;">PostgreSQL Sync Engine</h3>
-      <p class="small muted" style="margin: 0; line-height: 1.55;">
-        Account state and Baileys socket credentials persist across deploys via PostgreSQL synchronization and owner-triggered AES-256-GCM encrypted backups.
-      </p>
-    </div>
-    <div class="card">
       <div class="hub-tool-ic" style="margin-bottom: 12px;"><?= icon('shield') ?></div>
-      <h3 class="card-title" style="margin-bottom: 6px;">Hardened Identity</h3>
+      <h3 class="card-title" style="margin-bottom: 6px;">UID Tenant Isolation</h3>
       <p class="small muted" style="margin: 0; line-height: 1.55;">
-        Cryptographically random 8-digit UIDs hide signup sequence, backed by scrypt password hashing, anti-CSRF cookies, login lockouts, and human challenges.
+        Randomized 8-digit UIDs isolate sessions, batch jobs, saved lists, TG scan history, and API logs strictly per account.
       </p>
     </div>
     <div class="card">
-      <div class="hub-tool-ic" style="margin-bottom: 12px;"><?= icon('activity') ?></div>
-      <h3 class="card-title" style="margin-bottom: 6px;">Real-Time Status &amp; SLA</h3>
+      <div class="hub-tool-ic" style="margin-bottom: 12px;"><?= icon('wifi') ?></div>
+      <h3 class="card-title" style="margin-bottom: 6px;">Private &amp; Pool Nodes</h3>
       <p class="small muted" style="margin: 0; line-height: 1.55;">
-        Public <a href="/status">Status</a> monitoring tracks live Web, API, DB, and Node pool readiness without exposing internal telemetry or private customer IDs.
+        Keep paired WhatsApp sockets 100% private or opt in to share capacity cleanly without ever leaking node identifiers.
+      </p>
+    </div>
+    <div class="card">
+      <div class="hub-tool-ic" style="margin-bottom: 12px;"><?= icon('history') ?></div>
+      <h3 class="card-title" style="margin-bottom: 6px;">Resumable Checkpoints</h3>
+      <p class="small muted" style="margin: 0; line-height: 1.55;">
+        Bulk verification persists job progress continuously so worker restarts never discard completed scan batches.
+      </p>
+    </div>
+    <div class="card">
+      <div class="hub-tool-ic" style="margin-bottom: 12px;"><?= icon('key') ?></div>
+      <h3 class="card-title" style="margin-bottom: 6px;">Unified BLAZE- API</h3>
+      <p class="small muted" style="margin: 0; line-height: 1.55;">
+        One PRO/VIP key unlocks both WhatsApp and Telegram endpoints with scoped secondary keys and automatic expiry.
       </p>
     </div>
   </div>
 </section>
 
-<!-- Quick API Snippet Switcher -->
+<!-- Developer Quickstart & Account Tiers -->
 <section class="hub-section">
   <div class="grid-2">
     <div class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">Quick API Integration</h2>
-          <p class="card-subtitle">Call <span class="mono">ws-checker.richxguyy.com/api/v1/check</span> directly from any stack</p>
+          <h2 class="card-title">Unified API Quickstart</h2>
+          <p class="card-subtitle">Call WhatsApp or Telegram checks using the exact same <span class="mono">BLAZE-</span> bearer key</p>
         </div>
-        <a href="/api-hub" class="link-btn">Full API Docs &rarr;</a>
+        <a href="/api-hub" class="btn btn-ghost btn-sm">Full Reference &rarr;</a>
       </div>
 
-      <div class="hub-code-tabs" role="tablist">
-        <button type="button" class="hub-filter-pill active" onclick="showHubCode('curl', this)">cURL</button>
+      <div class="hub-code-tabs" role="tablist" aria-label="Code language selector">
+        <button type="button" class="hub-filter-pill active" onclick="showHubCode('curl_ws', this)">cURL (WS)</button>
+        <button type="button" class="hub-filter-pill" onclick="showHubCode('curl_tg', this)">cURL (TG)</button>
         <button type="button" class="hub-filter-pill" onclick="showHubCode('node', this)">Node.js</button>
         <button type="button" class="hub-filter-pill" onclick="showHubCode('py', this)">Python</button>
-        <button type="button" class="hub-filter-pill" onclick="showHubCode('php', this)">PHP</button>
       </div>
-      <pre class="code-block" id="hub-code-block" style="margin: 0;">curl "https://ws-checker.richxguyy.com/api/v1/check?key=BLAZE-YOUR_32_HEX_KEY&amp;number=919876543210"</pre>
+
+      <pre id="hub-code-block" class="code-block">curl "https://ws-checker.richxguyy.com/api/v1/check?key=BLAZE-YOUR_32_HEX_KEY&amp;number=919876543210"</pre>
     </div>
 
     <div class="card">
       <div class="card-header">
         <div>
-          <h2 class="card-title">Account Access Tiers</h2>
-          <p class="card-subtitle">Unified across WS Checker &amp; upcoming Hub tools</p>
+          <h2 class="card-title">Workspace Access Tiers</h2>
+          <p class="card-subtitle">Shared plan entitlements across Hub tools &amp; dedicated sub-domains</p>
         </div>
-        <a href="/tools/ws-checker" class="link-btn">Tier Specs &rarr;</a>
+        <a href="<?= e($wsUrl . '/signup') ?>" class="btn btn-primary btn-sm">Create Account</a>
       </div>
       <div class="crm-kv-list">
         <div class="crm-kv-row">
           <div>
-            <div style="font-weight: 600;">Free Workspace</div>
-            <div class="small muted">Single &amp; starter batches using private linked nodes</div>
+            <div style="font-weight: 600;">Standard Free</div>
+            <div class="small muted">Single WS/TG lookups + starter batches using private linked nodes</div>
           </div>
           <span class="badge">Standard</span>
         </div>
         <div class="crm-kv-row">
           <div>
             <div style="font-weight: 600;">PRO Tier</div>
-            <div class="small muted">Larger batch limits, <span class="mono">/api/v1/*</span> access, secondary keys &amp; webhooks</div>
+            <div class="small muted">Larger WA &amp; TG batches (100/run), <span class="mono">/api/v1/*</span> keys &amp; webhooks</div>
           </div>
           <span class="badge badge-success">PRO</span>
         </div>
         <div class="crm-kv-row">
           <div>
             <div style="font-weight: 600;">VIP / Reseller Tier</div>
-            <div class="small muted">Highest batch ceiling, voucher &amp; automation throughput, priority ticket desk</div>
+            <div class="small muted">Max throughput (250/run TG), voucher provisioning &amp; priority support desk</div>
           </div>
           <span class="badge badge-warning">VIP</span>
         </div>
@@ -340,55 +447,68 @@ render_hub_start('Checkers & Verification Suite', $ctx, '/');
   <div class="hub-section-head">
     <div>
       <h2 class="hub-section-title">Frequently Asked Questions</h2>
-      <p class="hub-section-sub">How the Hub, dedicated sub-domains, and isolation model work together.</p>
+      <p class="hub-section-sub">Domains, workspace isolation, TG Checker capabilities, and API usage.</p>
     </div>
   </div>
 
   <div class="hub-faq">
     <details>
-      <summary>Why is WS Checker hosted on ws-checker.richxguyy.com instead of richxguyy.com/?</summary>
+      <summary>How are richxguyy.com, ws-checker.richxguyy.com, and tg-checker.richxguyy.com connected?</summary>
       <p>
-        Separating <strong>richxguyy.com</strong> as the central Checkers Hub and <strong>ws-checker.richxguyy.com</strong> as the dedicated WhatsApp verification workspace keeps session cookies, worker dashboards, and upcoming checkers cleanly modularized as more tools launch.
+        <strong>richxguyy.com</strong> serves as our main startup Checkers Hub, documentation portal, and API reference. <strong>ws-checker.richxguyy.com</strong> hosts the dedicated WhatsApp workspace and authenticated <span class="mono">/api/v1/*</span> gateway, while <strong>tg-checker.richxguyy.com</strong> routes directly to our live TG Checker engine.
+      </p>
+    </details>
+    <details>
+      <summary>What can TG Checker verify right now?</summary>
+      <p>
+        TG Checker resolves public <span class="mono">@usernames</span>, channels, groups, bots, verified badges, titles, descriptions, member/subscriber labels, and <span class="mono">t.me/+invite</span> links in real time. Raw phone number checks require an authenticated MTProto session (<span class="mono">contacts.importContacts</span>) and are explicitly labeled as unsupported rather than returning false guesses.
       </p>
     </details>
     <details>
       <summary>Are paired WhatsApp nodes private or shared across users?</summary>
       <p>
-        Every paired node defaults to strict <strong>private</strong> ownership tied only to your 8-digit account UID. Only nodes explicitly configured as <strong>public</strong> contribute to the shared fallback pool, and regular accounts never see private node identifiers belonging to other users.
+        Every paired node defaults to strict <strong>private</strong> ownership under your 8-digit UID. Only nodes explicitly switched to <strong>public</strong> contribute capacity to the shared pool, and ordinary users can never view private node names belonging to other tenants.
       </p>
     </details>
     <details>
-      <summary>What API key format do the Checkers use?</summary>
+      <summary>Do my BLAZE- API keys work for both WS Checker and TG Checker?</summary>
       <p>
-        All newly issued primary and expiring secondary keys use the <span class="mono">BLAZE-&lt;32 uppercase hex&gt;</span> format. Existing active keys remain backward-compatible until rotated or revoked in your Account &amp; API settings.
-      </p>
-    </details>
-    <details>
-      <summary>Where can I check real-time uptime or open a support ticket?</summary>
-      <p>
-        Live component availability and daily uptime bars are always public at <a href="/status">richxguyy.com/status</a>. Signed-in workspace users can open and track technical or billing support tickets inside <a href="<?= e($wsUrl . '/tickets') ?>">Support Tickets</a>.
+        Yes. Any active <span class="mono">BLAZE-</span> primary or expiring secondary key owned by an active PRO or VIP account authorizes both <span class="mono">/api/v1/check</span> (WhatsApp) and <span class="mono">/api/v1/tg/check</span> (Telegram).
       </p>
     </details>
   </div>
 </section>
 
-<!-- Final Callout Banner -->
+<!-- Final Launch CTA -->
 <section class="hub-section">
   <div class="card" style="display: flex; justify-content: space-between; align-items: center; gap: 18px; flex-wrap: wrap;">
-    <div>
-      <h2 class="card-title" style="font-size: 18px;">Ready to run live WhatsApp verification?</h2>
-      <p class="card-subtitle" style="margin-top: 4px;">Open your isolated workspace on <span class="mono">ws-checker.richxguyy.com</span>, pair a node, or test <span class="mono">/api/v1/check</span>.</p>
+    <div style="display: flex; align-items: center; gap: 14px;">
+      <img src="/assets/logo.svg?v=202612082" alt="RichxGuyy" width="40" height="40" style="border-radius: 10px;">
+      <div>
+        <h2 class="card-title" style="font-size: 18px;">Start verifying across WhatsApp &amp; Telegram today.</h2>
+        <p class="card-subtitle" style="margin-top: 4px;">Open your workspace on <span class="mono">ws-checker.richxguyy.com</span> or run instant handle checks in <span class="mono">/tg-checker</span>.</p>
+      </div>
     </div>
     <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-      <a href="<?= e($wsUrl) ?>" class="btn btn-primary">Open WS Checker &rarr;</a>
-      <a href="<?= e($wsUrl . '/signup') ?>" class="btn btn-secondary">Create Account</a>
+      <a href="<?= e($wsUrl) ?>" class="btn btn-primary">Launch WS Checker &rarr;</a>
+      <a href="/tg-checker" class="btn btn-secondary">Open TG Checker</a>
     </div>
   </div>
 </section>
 
 <script>
+function switchHeroPreview(tab, btn) {
+  document.querySelectorAll('.hub-console-tab').forEach(function (b) { b.classList.remove('active'); });
+  if (btn) btn.classList.add('active');
+  ['ws', 'tg', 'health'].forEach(function (k) {
+    const el = document.getElementById('hero-pane-' + k);
+    if (el) el.classList.toggle('hidden', k !== tab);
+  });
+}
+
 function filterHubTools(cat, btn) {
-  document.querySelectorAll('.hub-filter-bar .hub-filter-pill').forEach(function (p) { p.classList.remove('active'); });
+  document.querySelectorAll('.hub-suite-grid ~ *, #suite .hub-filter-pill').forEach(function () {});
+  document.querySelectorAll('#suite .hub-filter-pill').forEach(function (p) { p.classList.remove('active'); });
   if (btn) btn.classList.add('active');
   document.querySelectorAll('.hub-tool-card').forEach(function (card) {
     if (cat === 'all') { card.classList.remove('hidden'); return; }
@@ -401,13 +521,13 @@ function showHubCode(lang, btn) {
   document.querySelectorAll('.hub-code-tabs .hub-filter-pill').forEach(function (p) { p.classList.remove('active'); });
   if (btn) btn.classList.add('active');
   const snippets = {
-    curl: 'curl "https://ws-checker.richxguyy.com/api/v1/check?key=BLAZE-YOUR_32_HEX_KEY&number=919876543210"',
-    node: 'const res = await fetch("https://ws-checker.richxguyy.com/api/v1/check?key=BLAZE-YOUR_32_HEX_KEY&number=919876543210");\nconst data = await res.json();\nconsole.log(data.exists, data.isBusiness, data.category);',
-    py: 'import requests\nr = requests.get("https://ws-checker.richxguyy.com/api/v1/check", params={"key": "BLAZE-YOUR_32_HEX_KEY", "number": "919876543210"})\nprint(r.json())',
-    php: '$json = file_get_contents("https://ws-checker.richxguyy.com/api/v1/check?key=BLAZE-YOUR_32_HEX_KEY&number=919876543210");\n$data = json_decode($json, true);'
+    curl_ws: 'curl "https://ws-checker.richxguyy.com/api/v1/check?key=BLAZE-YOUR_32_HEX_KEY&number=919876543210"',
+    curl_tg: 'curl "https://ws-checker.richxguyy.com/api/v1/tg/check?key=BLAZE-YOUR_32_HEX_KEY&target=@telegram"',
+    node: 'const res = await fetch("https://ws-checker.richxguyy.com/api/v1/tg/check?key=BLAZE-YOUR_32_HEX_KEY&target=@telegram");\nconst data = await res.json();\nconsole.log(data.status, data.entityType, data.title);',
+    py: 'import requests\nr = requests.get("https://ws-checker.richxguyy.com/api/v1/check", params={"key": "BLAZE-YOUR_32_HEX_KEY", "number": "919876543210"})\nprint(r.json())'
   };
   const pre = document.getElementById('hub-code-block');
-  if (pre) pre.textContent = snippets[lang] || snippets.curl;
+  if (pre) pre.textContent = snippets[lang] || snippets.curl_ws;
 }
 </script>
 <?php

@@ -103,9 +103,11 @@ $statusMeta = [
 ];
 $hero = $statusMeta[$overall] ?? $statusMeta['operational'];
 
-$firstDate = !empty($days90[0]['date']) ? $days90[0]['date'] : gmdate('Y-m-d', time() - 89 * 86400);
+$firstDate = !empty($days90[0]['date']) ? $days90[0]['date'] : gmdate('Y-m-d');
 $lastDate = !empty($days90) ? (string)($days90[count($days90) - 1]['date'] ?? gmdate('Y-m-d')) : gmdate('Y-m-d');
-$periodLabel = gmdate('M Y', strtotime($firstDate . ' UTC')) . ' - ' . gmdate('M Y', strtotime($lastDate . ' UTC'));
+$firstMY = gmdate('M Y', strtotime($firstDate . ' UTC'));
+$lastMY = gmdate('M Y', strtotime($lastDate . ' UTC'));
+$periodLabel = ($firstMY === $lastMY) ? $lastMY : ($firstMY . ' - ' . $lastMY);
 $sinceLabel = gmdate('M j, Y', strtotime($trackingSince . ' UTC'));
 $checkedLabel = gmdate('M j, H:i', strtotime($checkedAt));
 
@@ -276,15 +278,18 @@ render_public_start('System Status', $ctx, '/status');
               </div>
             </div>
 
-            <div class="uptime-bars" role="group" aria-label="<?= e((string)($comp['name'] ?? 'Service')) ?> 90-day uptime">
-              <?php foreach ($cDays as $d):
-                $dDate = (string)($d['date'] ?? '');
-                $dStat = (string)($d['status'] ?? 'no_data');
-                $dLabel = $dStat === 'no_data' ? 'No recorded data' : ($statusMeta[$dStat]['label'] ?? ucfirst(str_replace('_', ' ', $dStat)));
+            <div class="uptime-bars" role="group" aria-label="<?= e((string)($comp['name'] ?? 'Service')) ?> uptime history">
+              <?php
+                $totalCDays = count($cDays);
+                foreach ($cDays as $idx => $d):
+                  $dDate = (string)($d['date'] ?? '');
+                  $dStat = (string)($d['status'] ?? 'no_data');
+                  $dLabel = $dStat === 'no_data' ? 'No recorded data' : ($statusMeta[$dStat]['label'] ?? ucfirst(str_replace('_', ' ', $dStat)));
+                  $mobHide = ($totalCDays > 45 && $idx < ($totalCDays - 45)) ? ' ubar-mob-hide' : '';
               ?>
                 <button
                   type="button"
-                  class="ubar ubar-<?= e($dStat) ?>"
+                  class="ubar ubar-<?= e($dStat) ?><?= $mobHide ?>"
                   data-comp="<?= e((string)($comp['name'] ?? 'Service')) ?>"
                   data-date="<?= e($dDate) ?>"
                   data-status="<?= e($dStat) ?>"
@@ -295,8 +300,14 @@ render_public_start('System Status', $ctx, '/status');
             </div>
 
             <div class="comp-legend">
-              <span><span class="comp-legend-desk">90 days ago</span><span class="comp-legend-mob">45 days ago</span></span>
-              <span>Monitoring since <span class="js-since-date"><?= e($sinceLabel) ?></span> (<?= $trackedDays ?> <?= $trackedDays === 1 ? 'day' : 'days' ?> recorded)</span>
+              <span>
+                <?php if ($totalCDays <= 1): ?>
+                  Since <span class="js-since-date"><?= e($sinceLabel) ?></span>
+                <?php else: ?>
+                  <span class="comp-legend-desk"><?= $totalCDays ?> days ago</span><span class="comp-legend-mob"><?= min(45, $totalCDays) ?> days ago</span>
+                <?php endif; ?>
+              </span>
+              <span><?php if ($totalCDays > 1): ?>Since <span class="js-since-date"><?= e($sinceLabel) ?></span> &middot; <?php endif; ?><?= $trackedDays ?> <?= $trackedDays === 1 ? 'day recorded' : 'days recorded' ?></span>
               <span>Today</span>
             </div>
           </div>
@@ -444,7 +455,9 @@ render_public_start('System Status', $ctx, '/status');
   var firstRangeDate = new Date(localNow.getFullYear(), localNow.getMonth(), localNow.getDate() - (totalBars - 1));
   var periodEl = document.getElementById('status-period-label');
   if (periodEl) {
-    periodEl.textContent = fmtMonthYear.format(firstRangeDate) + ' - ' + fmtMonthYear.format(localNow);
+    var startMY = fmtMonthYear.format(firstRangeDate);
+    var endMY = fmtMonthYear.format(localNow);
+    periodEl.textContent = (startMY === endMY) ? endMY : (startMY + ' - ' + endMY);
   }
   if (firstTrackedLocalDate) {
     document.querySelectorAll('.js-since-date').forEach(function (el) {
@@ -531,7 +544,10 @@ render_public_start('System Status', $ctx, '/status');
   // Incident Calendar renderer (visitor local clock & timezone)
   var curYear = localNow.getFullYear();
   var curMonth = localNow.getMonth();
-  var minDate = new Date(curYear, curMonth - 3, 1);
+  var minMonthDate = firstTrackedLocalDate
+    ? new Date(firstTrackedLocalDate.getFullYear(), firstTrackedLocalDate.getMonth(), 1)
+    : new Date(curYear, curMonth, 1);
+  var minDate = minMonthDate;
   var maxDate = new Date(curYear, curMonth, 1);
   var viewYear = curYear;
   var viewMonth = curMonth;

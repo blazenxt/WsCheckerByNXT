@@ -1750,7 +1750,7 @@ a {
 }
 
 @media (max-width: 640px) {
-  .ubar:nth-child(-n+45) { display: none; }
+  .ubar.ubar-mob-hide { display: none; }
   .comp-legend-desk { display: none; }
   .comp-legend-mob { display: inline; }
   .cal-cell { min-height: 40px; }

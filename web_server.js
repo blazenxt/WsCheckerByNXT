@@ -397,10 +397,16 @@ function startServer() {
     function buildPublicStatusPayload() {
         const db = recordHealthSnapshot();
         const { overall, maint, compMap, activeIncidents } = computePlatformHealth(db);
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const sinceStr = String(db.meta.statusTrackingSince || todayStr).slice(0, 10);
+        const sinceMs = Date.parse(`${sinceStr}T00:00:00Z`);
+        const todayMs = Date.parse(`${todayStr}T00:00:00Z`);
+        const activeSpan = (Number.isFinite(sinceMs) && Number.isFinite(todayMs) && todayMs >= sinceMs)
+            ? Math.min(90, Math.floor((todayMs - sinceMs) / 86400000) + 1)
+            : 1;
         const days90 = [];
-        const now = Date.now();
-        for (let i = 89; i >= 0; i--) {
-            const dt = new Date(now - i * 86400000).toISOString().slice(0, 10);
+        for (let i = activeSpan - 1; i >= 0; i--) {
+            const dt = new Date(todayMs - i * 86400000).toISOString().slice(0, 10);
             const rec = db.meta.uptimeDays[dt] || null;
             days90.push({
                 date: dt,
